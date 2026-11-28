@@ -34,3 +34,5 @@ Interactive docs: http://127.0.0.1:8000/docs
 - `host`: required when creating a game. The host is automatically added as a player and is the only one who can edit or cancel the game.
 - `sports`: `"basketball"` or `"soccer"` (any casing, stored lowercase)
 - `location`: must be a location **id** from `GET /locations`, and that location must support
+- `duration`: minutes, default 90, 15–240 in 15-minute steps. Responses include `endtime`.
+- `status` can also be `"in progress"` or `"ended"`. `GET /games` shows games until they end.

@@ -228,3 +228,61 @@ def test_player_games_list(client):
     make_game(client, host="bob")
     r = client.get("/players/alan/games")
     assert len(r.json()) == 1
+
+def put_game_in_db(session_maker, started_minutes_ago, duration=90):
+    # The API won't let us create a game in the past, so put one straight into the database
+    db = session_maker()
+    row = gameRow(
+        id=uuid4(), sports="basketball", location="wooden",
+        starttime=datetime.now(timezone.utc) - timedelta(minutes=started_minutes_ago),
+        maxplayers=10, skilllevel="all", host="jonathan", duration=duration,
+    )
+    row.players.append(playerRow(playername="jonathan"))
+    db.add(row)
+    db.commit()
+    gameid = str(row.id)
+    db.close()
+    return gameid
+
+
+def test_default_duration_is_90(client):
+    data = make_game(client).json()
+    assert data["duration"] == 90
+    start = datetime.fromisoformat(data["starttime"])
+    end = datetime.fromisoformat(data["endtime"])
+    assert end - start == timedelta(minutes=90)
+
+
+def test_custom_duration(client):
+    r = make_game(client, duration=120)
+    assert r.status_code == 201
+    assert r.json()["duration"] == 120
+
+
+def test_duration_must_be_15_minute_steps(client):
+    assert make_game(client, duration=50).status_code == 422
+
+
+def test_duration_too_long_rejected(client):
+    assert make_game(client, duration=300).status_code == 422  # max is 240
+
+
+def test_game_in_progress_still_listed(client, session_maker):
+    put_game_in_db(session_maker, started_minutes_ago=30)  # 90-min game, 30 min in
+    games = client.get("/games").json()
+    assert len(games) == 1
+    assert games[0]["status"] == "in progress"
+
+
+def test_ended_game_hidden(client, session_maker):
+    put_game_in_db(session_maker, started_minutes_ago=120)  # 90-min game, ended 30 min ago
+    assert client.get("/games").json() == []
+    games = client.get("/games", params={"include_past": True}).json()
+    assert games[0]["status"] == "ended"
+
+
+def test_host_can_change_duration(client):
+    gameid = make_game(client).json()["id"]
+    r = client.patch(f"/games/{gameid}", params={"playername": "jonathan"}, json={"duration": 60})
+    assert r.status_code == 200
+    assert r.json()["duration"] == 60

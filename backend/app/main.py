@@ -6,7 +6,7 @@ from app.db import Base, engine, getdb
 from app.models import gameRow, playerRow
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator, model_validator, computed_field, ValidationError
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from uuid import UUID, uuid4
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -19,6 +19,7 @@ app.add_middleware(CORSMiddleware,
                    allow_headers=['*'],)
 
 maxplayers={"basketball":10,"soccer":22}
+maxduration=240
 
 pacific=ZoneInfo("America/Los_Angeles")
 
@@ -29,6 +30,7 @@ class creategame(BaseModel):
     maxplayers: int=Field(gt=1)
     skilllevel: Literal["beginner","intermediate","advanced","all"] = "all"
     host: str=Field(min_length=1)
+    duration: int=Field(default=90, ge=15, le=maxduration, multiple_of=15)  # minutes
 
     @field_validator("sports","skilllevel","location",mode="before")
     @classmethod
@@ -82,6 +84,12 @@ class game(BaseModel):
     skilllevel: str
     players: list[str]=[]
     host: str
+    duration: int
+
+    @computed_field
+    @property
+    def endtime(self)->datetime:
+        return self.starttime+timedelta(minutes=self.duration)
 
     @computed_field
     @property
@@ -92,11 +100,15 @@ class game(BaseModel):
     @computed_field
     @property
     def status(self)->str:
+        now=datetime.now(pacific)
+        if now>=self.endtime:
+            return "ended"
+        if now>=self.starttime:
+            return "in progress"
         if self.spotsremaining==0:
-                    return "full"
+            return "full"
         elif self.spotsremaining<=3:
             return "almost full"
-        
         else:
             return "open"
 
@@ -105,6 +117,7 @@ class updategame(BaseModel):
     starttime:datetime | None=None
     maxplayers: int | None=None
     skilllevel: str | None=None
+    duration: int | None=None
 
 
 class Location(BaseModel):
@@ -129,7 +142,8 @@ def timeToPacific(value: datetime) -> datetime:
 def togame(row: gameRow) -> game:
     return game(id=row.id, sports=row.sports, location=row.location, 
                 starttime=timeToPacific(row.starttime), maxplayers=row.maxplayers,
-                skilllevel=row.skilllevel,players=[p.playername for p in row.players],host=row.host,)
+                skilllevel=row.skilllevel,players=[p.playername for p in row.players],
+                host=row.host,duration=row.duration,)
 
 def findgame(db: Session, gameid: UUID, lock: bool=False) -> gameRow:
     row=db.get(gameRow, gameid, with_for_update=lock)
@@ -154,11 +168,14 @@ def listgames(sports: str | None=None, location: str | None=None, status: str | 
     if location:
         query=query.where(gameRow.location==location.strip().lower())
     if not include_past:
-        now=datetime.now(timezone.utc)
-        query=query.where(gameRow.starttime>=now)
+        earliest=datetime.now(timezone.utc)-timedelta(minutes=maxduration)
+        query=query.where(gameRow.starttime>=earliest)
     results=[]
     for row in db.scalars(query):
-        results.append(togame(row))
+        g=togame(row)
+        if not include_past and g.status=="ended":
+            continue
+        results.append(g)
     if status:
         wanted=status.strip().lower()
         filtered=[]
@@ -174,7 +191,7 @@ def makegame(gamein: creategame, db: Session=Depends(getdb)):
     row=gameRow(sports=gamein.sports, location=gamein.location,
         starttime=gamein.starttime.astimezone(timezone.utc), 
         maxplayers=gamein.maxplayers, skilllevel=gamein.skilllevel,
-        host=host,)
+        host=host, duration=gamein.duration,)
     row.players.append(playerRow(playername=host))
     db.add(row)
     db.commit()
@@ -229,7 +246,8 @@ def cancelgame(gameid: UUID, playername: str, db: Session=Depends(getdb)):
 def editgame(gameid: UUID, changes: updategame, playername: str, db: Session=Depends(getdb)):
     row=findgame(db, gameid, lock=True)
     checkhost(row, playername)
-    current=togame(row).model_dump(include={"sports","location","starttime","maxplayers","skilllevel","host"})
+    current=togame(row).model_dump(
+        include={"sports","location","starttime","maxplayers","skilllevel","host","duration"})
     current.update(changes.model_dump(exclude_unset=True))
     try:
         checked=creategame(**current)
@@ -241,6 +259,7 @@ def editgame(gameid: UUID, changes: updategame, playername: str, db: Session=Dep
     row.starttime=checked.starttime.astimezone(timezone.utc)
     row.maxplayers=checked.maxplayers
     row.skilllevel=checked.skilllevel
+    row.duration=checked.duration
     db.commit()
     return togame(row)
 
