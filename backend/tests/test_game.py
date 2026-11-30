@@ -286,3 +286,8 @@ def test_host_can_change_duration(client):
     r = client.patch(f"/games/{gameid}", params={"playername": "jonathan"}, json={"duration": 60})
     assert r.status_code == 200
     assert r.json()["duration"] == 60
+
+
+def test_location_name_included(client):
+    data = make_game(client).json()
+    assert data["locationname"] == "John Wooden Center"

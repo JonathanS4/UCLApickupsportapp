@@ -88,6 +88,14 @@ class game(BaseModel):
 
     @computed_field
     @property
+    def locationname(self)->str:
+        for l in LOCATIONS:
+            if l.id==self.location:
+                return l.name
+        return self.location 
+
+    @computed_field
+    @property
     def endtime(self)->datetime:
         return self.starttime+timedelta(minutes=self.duration)
 
