@@ -291,3 +291,12 @@ def test_host_can_change_duration(client):
 def test_location_name_included(client):
     data = make_game(client).json()
     assert data["locationname"] == "John Wooden Center"
+
+
+def test_filter_by_skill_level(client):
+    make_game(client, skilllevel="beginner")
+    make_game(client, skilllevel="advanced")
+    make_game(client)  # skill level "all"
+    games = client.get("/games", params={"skilllevel": "Beginner"}).json()
+    levels = sorted(g["skilllevel"] for g in games)
+    assert levels == ["all", "beginner"]  # advanced is left out

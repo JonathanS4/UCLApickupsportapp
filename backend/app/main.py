@@ -169,12 +169,15 @@ def root():
 
 @app.get("/games", response_model=list[game])
 def listgames(sports: str | None=None, location: str | None=None, status: str | None=None,
-    include_past: bool=False, db: Session=Depends(getdb),):
+    skilllevel: str | None=None, include_past: bool=False, db: Session=Depends(getdb),):
     query=select(gameRow).order_by(gameRow.starttime)
     if sports:
         query=query.where(gameRow.sports==sports.strip().lower())
     if location:
         query=query.where(gameRow.location==location.strip().lower())
+    if skilllevel:
+        wanted=skilllevel.strip().lower()
+        query=query.where(gameRow.skilllevel.in_([wanted,"all"]))
     if not include_past:
         earliest=datetime.now(timezone.utc)-timedelta(minutes=maxduration)
         query=query.where(gameRow.starttime>=earliest)
