@@ -308,3 +308,13 @@ def test_my_games_hides_ended_games(client, session_maker):
     assert len(client.get("/players/jonathan/games").json()) == 1
     r = client.get("/players/jonathan/games", params={"include_past": True})
     assert len(r.json()) == 2
+
+
+def test_host_name_too_long(client):
+    assert make_game(client, host="a" * 31).status_code == 422
+
+
+def test_player_name_too_long(client):
+    gameid = make_game(client).json()["id"]
+    assert join(client, gameid, "a" * 31).status_code == 400
+    assert join(client, gameid, "a" * 30).status_code == 200

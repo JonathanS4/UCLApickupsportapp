@@ -20,6 +20,7 @@ app.add_middleware(CORSMiddleware,
 
 maxplayers={"basketball":10,"soccer":22}
 maxduration=240
+maxnamelength=30
 
 pacific=ZoneInfo("America/Los_Angeles")
 
@@ -29,7 +30,7 @@ class creategame(BaseModel):
     starttime: datetime
     maxplayers: int=Field(gt=1)
     skilllevel: Literal["beginner","intermediate","advanced","all"] = "all"
-    host: str=Field(min_length=1)
+    host: str=Field(min_length=1, max_length=maxnamelength)
     duration: int=Field(default=90, ge=15, le=maxduration, multiple_of=15)  # minutes
 
     @field_validator("sports","skilllevel","location",mode="before")
@@ -218,6 +219,8 @@ def joingame(gameid: UUID, playername: str, db: Session=Depends(getdb)):
     playername=playername.strip()
     if not playername:
         raise HTTPException(status_code=400, detail="Player name cannot be blank")
+    if len(playername)>maxnamelength:
+        raise HTTPException(status_code=400, detail=f"Player name can be at most {maxnamelength} characters")
     row=findgame(db, gameid, lock=True)
     if timeToPacific(row.starttime)<=datetime.now(pacific):
         raise HTTPException(status_code=400, detail="Game already started")
