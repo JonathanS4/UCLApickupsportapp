@@ -8,15 +8,17 @@ export function HostSheet() {
   const { venues, sportFilter, skillFilter, hostGame, hosting, setHostOpen } = useApp()
   const [sports, setSports] = useState<Sport>(sportFilter === "soccer" ? "soccer" : "basketball")
   const [format, setFormat] = useState<FormatId>(sports === "soccer" ? "7v7" : "5v5")
-  const [skill, setSkill] = useState<SkillLevel>(skillFilter === "all" ? "intermediete" : skillFilter)
+  const [skill, setSkill] = useState<SkillLevel>(skillFilter === "all" ? "intermediate" : skillFilter)
   const [venueId, setVenueId] = useState(venues.find((venue) => venue.sports.includes(sports))?.id ?? "wooden")
   const [when, setWhen] = useState(0)
   const presets = useMemo(() => {
     const soon = new Date(Date.now() + 45 * 60 * 1000)
+    // Backend only accepts times on a 15-minute mark (:00, :15, :30, :45) with no seconds
+    soon.setMinutes(Math.ceil(soon.getMinutes() / 15) * 15, 0, 0)
     const evening = nextAt(19, 30)
     const afternoon = nextAt(16, 0)
     return [
-      { label: "In 45 min", iso: soon.toISOString() },
+      { label: "In ~45 min", iso: soon.toISOString() },
       evening,
       afternoon,
     ]

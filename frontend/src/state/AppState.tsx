@@ -100,7 +100,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     name: "Wooden 5s",
     sports: "basketball",
     format: "5v5",
-    skilllevel: "intermediete",
+    skilllevel: "intermediate",
     members: [
       { name: CURRENT_USER, ready: true },
       { name: "Luis Ortega", ready: true },
@@ -419,10 +419,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       const body = {
         sports: input.sports,
-        location: `${venue.name} — ${venue.detail}`,
+        location: venue.id,
         starttime: input.starttime,
         maxplayers: gameCapacity(input.format),
         skilllevel: input.skilllevel,
+        host: CURRENT_USER,
       }
       setHosting(true)
       try {
@@ -440,11 +441,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
               at: new Date().toISOString(),
             },
           ],
-        }
-        try {
-          game = { ...(await joinGameApi(game.id, CURRENT_USER)), source: "api" }
-        } catch (error) {
-          toast(error instanceof Error ? error.message : "Game created, but joining failed.")
         }
         rememberGame(game, extra)
         toast("Game is live on the pickup API.")

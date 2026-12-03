@@ -1,7 +1,6 @@
 export type Sport = "basketball" | "soccer"
 
-/** Matches the API literal, including the backend spelling of intermediate. */
-export type SkillLevel = "beginner" | "intermediete" | "advanced" | "all"
+export type SkillLevel = "beginner" | "intermediate" | "advanced" | "all"
 
 export type FormatId = "3v3" | "5v5" | "7v7" | "11v11"
 
@@ -21,6 +20,11 @@ export interface ApiGame {
   maxplayers: number
   skilllevel: SkillLevel
   players: string[]
+  host?: string
+  duration?: number
+  endtime?: string
+  status?: string
+  spotsremaining?: number
 }
 
 export interface Game extends ApiGame {
@@ -33,6 +37,7 @@ export interface CreateGameBody {
   starttime: string
   maxplayers: number
   skilllevel: SkillLevel
+  host: string
 }
 
 export interface EquipmentItem {

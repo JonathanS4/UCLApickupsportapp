@@ -50,7 +50,7 @@ export function buildSeed(): { games: Game[]; extras: Record<string, GameExtras>
       location: "John Wooden Center — Court 3",
       starttime: at(3),
       maxplayers: 10,
-      skilllevel: "intermediete",
+      skilllevel: "intermediate",
       players: ["Maya Chen", "Luis Ortega", "Priya Shah", "Noah Kim", "Aisha Brooks", "Evan Cho", "Sofia Reyes"],
       source: "local",
     },

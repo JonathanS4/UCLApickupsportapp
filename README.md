@@ -38,6 +38,8 @@ Interactive docs: http://127.0.0.1:8000/docs
 - `duration`: minutes, default 90, 15–240 in 15-minute steps. Responses include `endtime`.
 - `status` can also be `"in progress"` or `"ended"`. `GET /games` shows games until they end.
 - Filtering by `skilllevel` also includes games marked `"all"`.
+- Player and host names: 1–30 characters.
+- `GET /players/{playername}/games` hides ended games. Add `?include_past=true` to include them.
 
 ## Response Extras
 Every game includes `id`, `host`, `players`, `locationname`, `duration`, `endtime`, `spotsremaining`, and `status`.

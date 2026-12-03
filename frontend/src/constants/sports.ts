@@ -2,7 +2,7 @@ import type { FormatId, SkillLevel, Sport } from "../types"
 /**
  * Full-game sizes stay inside the API caps in backend/app/main.py:
  * basketball 10, soccer 22. Party size is one side of the format.
- * Skill "intermediete" is the exact backend literal.
+ * Skill "intermediate" is the exact backend literal.
  */
 export const FORMATS: { id: FormatId; sports: Sport; team: number; label: string }[] = [
   { id: "3v3", sports: "basketball", team: 3, label: "Basketball 3v3" },
@@ -12,7 +12,7 @@ export const FORMATS: { id: FormatId; sports: Sport; team: number; label: string
 ]
 export const SKILLS: { value: SkillLevel; label: string }[] = [
   { value: "beginner", label: "Casual" },
-  { value: "intermediete", label: "Intermediate" },
+  { value: "intermediate", label: "Intermediate" },
   { value: "advanced", label: "Competitive" },
   { value: "all", label: "All levels" },
 ]
