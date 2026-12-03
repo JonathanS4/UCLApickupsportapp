@@ -28,6 +28,7 @@ Interactive docs: http://127.0.0.1:8000/docs
 | GET | `/players/{playername}/games` | Games a player has joined |
 | GET | `/locations` | Valid locations and their sports |
 | GET | `/sports` | Sports and their max player limits |
+| GET | `/games` | List current games (filters: `sports`, `location`, `skilllevel`, `status`, `include_past`) |
 
 ## Rules
 
@@ -36,3 +37,7 @@ Interactive docs: http://127.0.0.1:8000/docs
 - `location`: must be a location **id** from `GET /locations`, and that location must support
 - `duration`: minutes, default 90, 15–240 in 15-minute steps. Responses include `endtime`.
 - `status` can also be `"in progress"` or `"ended"`. `GET /games` shows games until they end.
+- Filtering by `skilllevel` also includes games marked `"all"`.
+
+## Response Extras
+Every game includes `id`, `host`, `players`, `locationname`, `duration`, `endtime`, `spotsremaining`, and `status`.

@@ -283,12 +283,18 @@ def sportsallowed():
     return maxplayers
 
 @app.get("/players/{playername}/games", response_model=list[game])
-def findplayer(playername: str, db: Session=Depends(getdb)):
+def findplayer(playername: str, include_past: bool=False, db: Session=Depends(getdb)):
     query=(select(gameRow)
            .join(playerRow)
            .where(playerRow.playername==playername.strip())
            .order_by(gameRow.starttime))
-    return [togame(row) for row in db.scalars(query)]
+    results=[]
+    for row in db.scalars(query):
+        g=togame(row)
+        if not include_past and g.status=="ended":
+            continue  # hide games that are over
+        results.append(g)
+    return results
 
 
 

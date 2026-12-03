@@ -299,4 +299,12 @@ def test_filter_by_skill_level(client):
     make_game(client)  # skill level "all"
     games = client.get("/games", params={"skilllevel": "Beginner"}).json()
     levels = sorted(g["skilllevel"] for g in games)
-    assert levels == ["all", "beginner"]  # advanced is left out
+    assert levels == ["all", "beginner"]
+
+
+def test_my_games_hides_ended_games(client, session_maker):
+    put_game_in_db(session_maker, started_minutes_ago=120)  # ended
+    make_game(client)  # tomorrow
+    assert len(client.get("/players/jonathan/games").json()) == 1
+    r = client.get("/players/jonathan/games", params={"include_past": True})
+    assert len(r.json()) == 2
