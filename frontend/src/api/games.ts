@@ -40,6 +40,37 @@ export async function createGame(body: CreateGameBody) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(4000),
   })
+  const { hosttoken, ...game } = (await read(response)) as ApiGame & { hosttoken: string }
+  saveHostToken(game.id, hosttoken)
+  return forDisplay(game)
+}
+const tokenKey = (id: string) => `hosttoken:${id}`
+function saveHostToken(id: string, token: string) {
+  try {
+    localStorage.setItem(tokenKey(id), token)
+  } catch {
+    // storage unavailable: the game still works, this browser just can't cancel it
+  }
+}
+export function hostToken(id: string) {
+  try {
+    return localStorage.getItem(tokenKey(id))
+  } catch {
+    return null
+  }
+}
+export async function cancelGameApi(id: string) {
+  const response = await fetch(`${API_URL}/games/${id}`, {
+    method: "DELETE",
+    headers: { "X-Host-Token": hostToken(id) ?? "" },
+    signal: AbortSignal.timeout(4000),
+  })
+  if (!response.ok) await read(response)
+}
+export async function leaveGameApi(id: string, playerName: string) {
+  const url = new URL(`${API_URL}/games/${id}/join`)
+  url.searchParams.set("playername", playerName)
+  const response = await fetch(url, { method: "DELETE", signal: AbortSignal.timeout(4000) })
   return forDisplay((await read(response)) as ApiGame)
 }
 export async function joinGameApi(id: string, playerName: string) {

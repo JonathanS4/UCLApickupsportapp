@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { ApiError, createGame, fetchGames, joinGameApi } from "../api/games"
+import { ApiError, cancelGameApi, createGame, fetchGames, joinGameApi, leaveGameApi } from "../api/games"
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
 import { VENUES } from "../constants/venues"
@@ -77,7 +77,8 @@ interface AppController {
   leaveDeck: (venueId: string) => void
   rotateCourt: (venueId: string) => void
   joinGame: (id: string, names?: string[]) => Promise<void>
-  leaveGame: (id: string) => void
+  leaveGame: (id: string) => Promise<void>
+  cancelGame: (id: string) => Promise<void>
   hostGame: (input: HostInput) => Promise<void>
   toggleEquipment: (gameId: string, itemId: string) => void
   sendMessage: (gameId: string, text: string) => void
@@ -144,7 +145,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setExtras((prev) => {
         const next = { ...prev }
         for (const game of remote) {
-          if (!next[game.id]) next[game.id] = defaultExtras(game)
+          const phase = game.status === "in progress" ? "live" : game.status === "ended" ? "completed" : "upcoming"
+          next[game.id] = { ...(next[game.id] ?? defaultExtras(game)), phase }
         }
         return next
       })
@@ -157,6 +159,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh()
+    const sync = () => {
+      if (document.visibilityState === "visible") void refresh()
+    }
+    const timer = window.setInterval(sync, 10_000)
+    document.addEventListener("visibilitychange", sync)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", sync)
+    }
   }, [refresh])
 
   const setSportFilter = useCallback((sports: Sport | "all") => {
@@ -386,11 +397,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const leaveGame = useCallback(
-    (id: string) => {
+    async (id: string) => {
       const game = live.current.games.find((item) => item.id === id)
       if (!game) return
       if (game.source === "api") {
-        toast("The pickup API doesn't have a leave endpoint yet.")
+        try {
+          const latest = { ...(await leaveGameApi(id, CURRENT_USER)), source: "api" as const }
+          setGames((prev) => prev.map((item) => (item.id === id ? latest : item)))
+          toast("You left the game.")
+        } catch (error) {
+          toast(error instanceof Error ? error.message : "Could not leave")
+        }
         return
       }
       setGames((prev) =>
@@ -399,6 +416,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ),
       )
       toast("You left the game.")
+    },
+    [toast],
+  )
+
+  const cancelGame = useCallback(
+    async (id: string) => {
+      try {
+        await cancelGameApi(id)
+        setGames((prev) => prev.filter((item) => item.id !== id))
+        setOpenGameId(null)
+        toast("Game cancelled.")
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Could not cancel")
+      }
     },
     [toast],
   )
@@ -577,6 +608,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       rotateCourt,
       joinGame,
       leaveGame,
+      cancelGame,
       hostGame,
       toggleEquipment,
       sendMessage,
@@ -623,6 +655,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       rotateCourt,
       joinGame,
       leaveGame,
+      cancelGame,
       hostGame,
       toggleEquipment,
       sendMessage,

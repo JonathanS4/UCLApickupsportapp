@@ -4,6 +4,7 @@ import { EndorsePanel } from "../components/EndorsePanel"
 import { Avatar, Button } from "../components/ui"
 import { skillLabel, teamSize } from "../constants/sports"
 import { CURRENT_USER } from "../constants/profile"
+import { hostToken } from "../api/games"
 import { useApp } from "../state/AppState"
 import { formatWhen } from "../utils/format"
 import { spotsLeft } from "../utils/match"
@@ -29,9 +30,10 @@ export function GameDetailScreen() {
     )
   }
   const mine = game.players.includes(CURRENT_USER)
+  const isHost = game.source === "api" && hostToken(game.id) !== null
   const readyParty = app.party.members.filter((member) => member.ready).map((member) => member.name)
   const incoming = readyParty.filter((name) => !game.players.includes(name))
-  const canBring = app.party.sports === game.sports && incoming.length > 0 && extra.phase !== "completed" && spotsLeft(game) >= incoming.length
+  const canBring = app.party.sports === game.sports && incoming.length > 0 && (game.source === "api" ? extra.phase === "upcoming" : extra.phase !== "completed") && spotsLeft(game) >= incoming.length
   return (
     <div className="space-y-3 px-4 pb-6">
       <button className="inline-flex items-center gap-1 text-sm font-semibold text-[#2774AE]" onClick={() => app.setOpenGameId(null)}>
@@ -59,7 +61,7 @@ export function GameDetailScreen() {
             </li>
           ))}
         </ul>
-        {!mine && extra.phase !== "completed" && (
+        {!mine && (game.source === "api" ? extra.phase === "upcoming" : extra.phase !== "completed") && (
           <Button className="mt-3 w-full" tone="gold" disabled={app.joiningId === game.id || spotsLeft(game) === 0} onClick={() => void app.joinGame(game.id)}>
             {spotsLeft(game) === 0 ? "Full" : "Join this game"}
           </Button>
@@ -69,8 +71,19 @@ export function GameDetailScreen() {
             Bring party ({incoming.length}/{teamSize(app.party.format)} ready not in yet)
           </Button>
         )}
-        {mine && (
-          <Button className="mt-2 w-full" tone="ghost" onClick={() => app.leaveGame(game.id)}>
+        {isHost && (
+          <Button
+            className="mt-2 w-full"
+            tone="ghost"
+            onClick={() => {
+              if (window.confirm("Cancel this game for everyone?")) void app.cancelGame(game.id)
+            }}
+          >
+            Cancel game
+          </Button>
+        )}
+        {mine && !isHost && (
+          <Button className="mt-2 w-full" tone="ghost" onClick={() => void app.leaveGame(game.id)}>
             Leave game
           </Button>
         )}

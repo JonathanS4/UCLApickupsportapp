@@ -1,4 +1,6 @@
-from fastapi import FastAPI, HTTPException, Depends
+import hashlib
+import secrets
+from fastapi import FastAPI, HTTPException, Depends, Header
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -121,6 +123,10 @@ class game(BaseModel):
         else:
             return "open"
 
+class createdgame(game):
+    # Only returned once, to whoever created the game
+    hosttoken: str
+
 class updategame(BaseModel):
     location: str | None=None
     starttime:datetime | None=None
@@ -160,8 +166,12 @@ def findgame(db: Session, gameid: UUID, lock: bool=False) -> gameRow:
         raise HTTPException(status_code=404, detail="Game not found")
     return row
 
-def checkhost(row: gameRow, playername: str):
-    if row.host!=playername.strip():
+def hashtoken(token: str)->str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+def checkhost(row: gameRow, token: str | None):
+    # Player names are public, so they can't prove who the host is. The token can.
+    if not token or not row.hosttokenhash or not secrets.compare_digest(hashtoken(token), row.hosttokenhash):
         raise HTTPException(status_code=403, detail="Only host has this function")
 
 @app.get("/")
@@ -197,17 +207,18 @@ def listgames(sports: str | None=None, location: str | None=None, status: str | 
         results=filtered
     return results
 
-@app.post("/games",response_model=game,status_code=201)
+@app.post("/games",response_model=createdgame,status_code=201)
 def makegame(gamein: creategame, db: Session=Depends(getdb)):
     host=gamein.host.strip()
+    token=secrets.token_urlsafe(32)
     row=gameRow(sports=gamein.sports, location=gamein.location,
         starttime=gamein.starttime.astimezone(timezone.utc), 
         maxplayers=gamein.maxplayers, skilllevel=gamein.skilllevel,
-        host=host, duration=gamein.duration,)
+        host=host, duration=gamein.duration, hosttokenhash=hashtoken(token),)
     row.players.append(playerRow(playername=host))
     db.add(row)
     db.commit()
-    return togame(row)
+    return createdgame(**togame(row).model_dump(include=set(game.model_fields)), hosttoken=token)
     
 
 @app.get("/games/{gameid}",response_model=game)
@@ -250,16 +261,16 @@ def leavegame(gameid: UUID, playername: str, db: Session=Depends(getdb)):
     raise HTTPException(status_code=400,detail="Player is not in this game")
 
 @app.delete("/games/{gameid}",status_code=204)
-def cancelgame(gameid: UUID, playername: str, db: Session=Depends(getdb)):
+def cancelgame(gameid: UUID, x_host_token: str | None=Header(default=None), db: Session=Depends(getdb)):
     row=findgame(db, gameid)
-    checkhost(row, playername)
+    checkhost(row, x_host_token)
     db.delete(row)
     db.commit()
 
 @app.patch("/games/{gameid}",response_model=game)
-def editgame(gameid: UUID, changes: updategame, playername: str, db: Session=Depends(getdb)):
+def editgame(gameid: UUID, changes: updategame, x_host_token: str | None=Header(default=None), db: Session=Depends(getdb)):
     row=findgame(db, gameid, lock=True)
-    checkhost(row, playername)
+    checkhost(row, x_host_token)
     current=togame(row).model_dump(
         include={"sports","location","starttime","maxplayers","skilllevel","host","duration"})
     current.update(changes.model_dump(exclude_unset=True))
