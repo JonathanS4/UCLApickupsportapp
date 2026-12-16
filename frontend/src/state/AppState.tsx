@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { ApiError, createGame, fetchGames, joinGameApi } from "../api/games"
+import { ApiError, cancelGameApi, createGame, fetchGames, joinGameApi } from "../api/games"
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
 import { VENUES } from "../constants/venues"
@@ -78,6 +78,7 @@ interface AppController {
   rotateCourt: (venueId: string) => void
   joinGame: (id: string, names?: string[]) => Promise<void>
   leaveGame: (id: string) => void
+  cancelGame: (id: string) => Promise<void>
   hostGame: (input: HostInput) => Promise<void>
   toggleEquipment: (gameId: string, itemId: string) => void
   sendMessage: (gameId: string, text: string) => void
@@ -403,6 +404,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [toast],
   )
 
+  const cancelGame = useCallback(
+    async (id: string) => {
+      try {
+        await cancelGameApi(id)
+        setGames((prev) => prev.filter((item) => item.id !== id))
+        setOpenGameId(null)
+        toast("Game cancelled.")
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Could not cancel")
+      }
+    },
+    [toast],
+  )
+
   const rememberGame = useCallback((game: Game, extra: GameExtras) => {
     setGames((prev) => [game, ...prev.filter((item) => item.id !== game.id)])
     setExtras((prev) => ({ ...prev, [game.id]: extra }))
@@ -577,6 +592,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       rotateCourt,
       joinGame,
       leaveGame,
+      cancelGame,
       hostGame,
       toggleEquipment,
       sendMessage,
@@ -623,6 +639,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       rotateCourt,
       joinGame,
       leaveGame,
+      cancelGame,
       hostGame,
       toggleEquipment,
       sendMessage,

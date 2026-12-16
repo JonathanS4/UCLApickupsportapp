@@ -129,43 +129,70 @@ def test_host_cant_leave(client):
     assert r.status_code == 400
 
 
+def host_game(client, **changes):
+    data = make_game(client, **changes).json()
+    return data["id"], {"X-Host-Token": data["hosttoken"]}
+
+
 def test_only_host_can_cancel(client):
-    gameid = make_game(client).json()["id"]
-    r = client.delete(f"/games/{gameid}", params={"playername": "alan"})
+    gameid, _ = host_game(client)
+    r = client.delete(f"/games/{gameid}", headers={"X-Host-Token": "wrong"})
     assert r.status_code == 403
 
 
-def test_host_can_cancel(client):
-    gameid = make_game(client).json()["id"]
+def test_knowing_host_name_is_not_enough(client):
+    gameid, _ = host_game(client)
     r = client.delete(f"/games/{gameid}", params={"playername": "jonathan"})
+    assert r.status_code == 403
+    assert client.get(f"/games/{gameid}").status_code == 200
+
+
+def test_token_for_another_game_rejected(client):
+    gameid, _ = host_game(client)
+    _, other = host_game(client)
+    assert client.delete(f"/games/{gameid}", headers=other).status_code == 403
+
+
+def test_host_token_is_never_listed(client):
+    gameid, _ = host_game(client)
+    one = client.get(f"/games/{gameid}").json()
+    listed = client.get("/games").json()[0]
+    for data in (one, listed):
+        assert "hosttoken" not in data
+        assert "hosttokenhash" not in data
+
+
+def test_host_can_cancel(client):
+    gameid, auth = host_game(client)
+    r = client.delete(f"/games/{gameid}", headers=auth)
     assert r.status_code == 204
     assert client.get(f"/games/{gameid}").status_code == 404
 
 
 def test_only_host_can_edit(client):
-    gameid = make_game(client).json()["id"]
-    r = client.patch(f"/games/{gameid}", params={"playername": "alan"}, json={"maxplayers": 8})
+    gameid, _ = host_game(client)
+    r = client.patch(f"/games/{gameid}", params={"playername": "jonathan"}, json={"maxplayers": 8})
     assert r.status_code == 403
 
 
 def test_host_can_edit(client):
-    gameid = make_game(client).json()["id"]
-    r = client.patch(f"/games/{gameid}", params={"playername": "jonathan"}, json={"maxplayers": 8})
+    gameid, auth = host_game(client)
+    r = client.patch(f"/games/{gameid}", headers=auth, json={"maxplayers": 8})
     assert r.status_code == 200
     assert r.json()["maxplayers"] == 8
 
 
 def test_cant_lower_max_below_current_players(client):
-    gameid = make_game(client, maxplayers=3).json()["id"]
+    gameid, auth = host_game(client, maxplayers=3)
     join(client, gameid, "alan")
     join(client, gameid, "bob")  # now 3 players
-    r = client.patch(f"/games/{gameid}", params={"playername": "jonathan"}, json={"maxplayers": 2})
+    r = client.patch(f"/games/{gameid}", headers=auth, json={"maxplayers": 2})
     assert r.status_code == 409
 
 
 def test_edit_runs_same_checks_as_create(client):
-    gameid = make_game(client).json()["id"]
-    r = client.patch(f"/games/{gameid}", params={"playername": "jonathan"}, json={"location": "drake"})
+    gameid, auth = host_game(client)
+    r = client.patch(f"/games/{gameid}", headers=auth, json={"location": "drake"})
     assert r.status_code == 422  # Drake has no basketball
 
 
@@ -282,8 +309,8 @@ def test_ended_game_hidden(client, session_maker):
 
 
 def test_host_can_change_duration(client):
-    gameid = make_game(client).json()["id"]
-    r = client.patch(f"/games/{gameid}", params={"playername": "jonathan"}, json={"duration": 60})
+    gameid, auth = host_game(client)
+    r = client.patch(f"/games/{gameid}", headers=auth, json={"duration": 60})
     assert r.status_code == 200
     assert r.json()["duration"] == 60
 
