@@ -159,6 +159,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh()
+    const sync = () => {
+      if (document.visibilityState === "visible") void refresh()
+    }
+    const timer = window.setInterval(sync, 10_000)
+    document.addEventListener("visibilitychange", sync)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", sync)
+    }
   }, [refresh])
 
   const setSportFilter = useCallback((sports: Sport | "all") => {
