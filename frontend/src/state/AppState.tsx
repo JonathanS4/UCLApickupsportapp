@@ -160,9 +160,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh()
-    // Check the backend every 30 seconds so new games and live/wrapped changes show up
-    const timer = setInterval(() => void refresh(), 30_000)
-    return () => clearInterval(timer)
+    const sync = () => {
+      if (document.visibilityState === "visible") void refresh()
+    }
+    const timer = window.setInterval(sync, 10_000)
+    document.addEventListener("visibilitychange", sync)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", sync)
+    }
   }, [refresh])
 
   const setSportFilter = useCallback((sports: Sport | "all") => {
@@ -397,7 +403,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!game) return
       if (game.source === "api") {
         try {
-          const latest: Game = { ...(await leaveGameApi(id, CURRENT_USER)), source: "api" }
+          const latest = { ...(await leaveGameApi(id, CURRENT_USER)), source: "api" as const }
           setGames((prev) => prev.map((item) => (item.id === id ? latest : item)))
           toast("You left the game.")
         } catch (error) {
@@ -417,10 +423,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const cancelGame = useCallback(
     async (id: string) => {
-      const game = live.current.games.find((item) => item.id === id)
-      if (!game) return
       try {
-        if (game.source === "api") await cancelGameApi(id, CURRENT_USER)
+        await cancelGameApi(id)
         setGames((prev) => prev.filter((item) => item.id !== id))
         setOpenGameId(null)
         toast("Game cancelled.")

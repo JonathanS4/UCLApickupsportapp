@@ -15,6 +15,7 @@ class gameRow(Base):
     skilllevel: Mapped[str]=mapped_column(String(20), default="all")
     host: Mapped[str]=mapped_column(String, nullable=False)
     duration: Mapped[int]=mapped_column(Integer, default=90, server_default="90")
+    hosttokenhash: Mapped[str | None]=mapped_column(String(64), nullable=True)
 
     players: Mapped[list["playerRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="playerRow.id")
 
