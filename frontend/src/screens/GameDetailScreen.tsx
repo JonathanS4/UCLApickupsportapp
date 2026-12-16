@@ -12,6 +12,7 @@ export function GameDetailScreen() {
   const game = app.games.find((item) => item.id === app.openGameId)
   const extra = game ? app.extras[game.id] : undefined
   const [draft, setDraft] = useState("")
+  const [confirmCancel, setConfirmCancel] = useState(false)  // host taps twice to cancel
   const chatRef = useRef<HTMLDivElement>(null)
   const messageCount = extra?.messages.length ?? 0
   useEffect(() => {
@@ -72,6 +73,16 @@ export function GameDetailScreen() {
         {mine && extra.phase === "upcoming" && game.host !== CURRENT_USER && (
           <Button className="mt-2 w-full" tone="ghost" onClick={() => void app.leaveGame(game.id)}>
             Leave game
+          </Button>
+        )}
+        {game.host === CURRENT_USER && extra.phase === "upcoming" && (
+          <Button
+            className="mt-2 w-full"
+            tone={confirmCancel ? "ink" : "ghost"}
+            onClick={() => (confirmCancel ? void app.cancelGame(game.id) : setConfirmCancel(true))}
+            onBlur={() => setConfirmCancel(false)}
+          >
+            {confirmCancel ? "Tap again to cancel this game" : "Cancel game"}
           </Button>
         )}
       </section>
