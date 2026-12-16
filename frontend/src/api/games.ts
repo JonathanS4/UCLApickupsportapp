@@ -67,6 +67,12 @@ export async function cancelGameApi(id: string) {
   })
   if (!response.ok) await read(response)
 }
+export async function leaveGameApi(id: string, playerName: string) {
+  const url = new URL(`${API_URL}/games/${id}/join`)
+  url.searchParams.set("playername", playerName)
+  const response = await fetch(url, { method: "DELETE", signal: AbortSignal.timeout(4000) })
+  return forDisplay((await read(response)) as ApiGame)
+}
 export async function joinGameApi(id: string, playerName: string) {
   const url = new URL(`${API_URL}/games/${id}/join`)
   url.searchParams.set("playername", playerName)

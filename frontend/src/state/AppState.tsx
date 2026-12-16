@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { ApiError, cancelGameApi, createGame, fetchGames, joinGameApi } from "../api/games"
+import { ApiError, cancelGameApi, createGame, fetchGames, joinGameApi, leaveGameApi } from "../api/games"
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
 import { VENUES } from "../constants/venues"
@@ -77,7 +77,7 @@ interface AppController {
   leaveDeck: (venueId: string) => void
   rotateCourt: (venueId: string) => void
   joinGame: (id: string, names?: string[]) => Promise<void>
-  leaveGame: (id: string) => void
+  leaveGame: (id: string) => Promise<void>
   cancelGame: (id: string) => Promise<void>
   hostGame: (input: HostInput) => Promise<void>
   toggleEquipment: (gameId: string, itemId: string) => void
@@ -387,11 +387,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const leaveGame = useCallback(
-    (id: string) => {
+    async (id: string) => {
       const game = live.current.games.find((item) => item.id === id)
       if (!game) return
       if (game.source === "api") {
-        toast("The pickup API doesn't have a leave endpoint yet.")
+        try {
+          const latest = { ...(await leaveGameApi(id, CURRENT_USER)), source: "api" as const }
+          setGames((prev) => prev.map((item) => (item.id === id ? latest : item)))
+          toast("You left the game.")
+        } catch (error) {
+          toast(error instanceof Error ? error.message : "Could not leave")
+        }
         return
       }
       setGames((prev) =>

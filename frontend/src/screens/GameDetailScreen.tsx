@@ -83,7 +83,7 @@ export function GameDetailScreen() {
           </Button>
         )}
         {mine && !isHost && (
-          <Button className="mt-2 w-full" tone="ghost" onClick={() => app.leaveGame(game.id)}>
+          <Button className="mt-2 w-full" tone="ghost" onClick={() => void app.leaveGame(game.id)}>
             Leave game
           </Button>
         )}
