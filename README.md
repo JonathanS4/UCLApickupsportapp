@@ -4,21 +4,37 @@ FastAPI backend for organizing pickup basketball and soccer games at UCLA.
 
 ## Setup
 
+You need two terminals: one for the backend, one for the frontend.
+
+### Backend
+
 ```bash
 cd backend
 python3.12 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
+alembic upgrade head        # creates the tables; rerun after pulling new migrations
 fastapi dev app/main.py
 ```
 
 Interactive docs: http://127.0.0.1:8000/docs
 
+Tests: `pytest` (from `backend/`)
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The frontend talks to http://127.0.0.1:8000 by default; set `VITE_API_URL` to change that.
+
 ## Endpoints
 
 | Method | Path | What it does |
 |--------|------|--------------|
-| GET | `/games` | List upcoming games (filters: `sports`, `location`, `status`, `include_past`) |
 | POST | `/games` | Create a game (creator becomes host) |
 | GET | `/games/{gameid}` | Get one game |
 | PATCH | `/games/{gameid}?playername=...` | Edit a game (host only) |
