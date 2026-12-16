@@ -345,3 +345,50 @@ def test_player_name_too_long(client):
     gameid = make_game(client).json()["id"]
     assert join(client, gameid, "a" * 31).status_code == 400
     assert join(client, gameid, "a" * 30).status_code == 200
+
+
+def send(client, gameid, author, text):
+    return client.post(f"/games/{gameid}/messages", json={"author": author, "text": text})
+
+
+def test_chat_starts_empty(client):
+    gameid = make_game(client).json()["id"]
+    assert client.get(f"/games/{gameid}/messages").json() == []
+
+
+def test_send_and_read_messages(client):
+    gameid = make_game(client).json()["id"]
+    join(client, gameid, "alan")
+    assert send(client, gameid, "jonathan", "bringing a ball").status_code == 201
+    assert send(client, gameid, " alan ", "  see you there ").status_code == 201
+    msgs = client.get(f"/games/{gameid}/messages").json()
+    assert [(m["author"], m["text"]) for m in msgs] == [
+        ("jonathan", "bringing a ball"),
+        ("alan", "see you there"),  # extra spaces trimmed
+    ]
+
+
+def test_only_players_can_chat(client):
+    gameid = make_game(client).json()["id"]
+    assert send(client, gameid, "bob", "hi").status_code == 403
+
+
+def test_blank_message_rejected(client):
+    gameid = make_game(client).json()["id"]
+    assert send(client, gameid, "jonathan", "   ").status_code == 400
+
+
+def test_message_too_long_rejected(client):
+    gameid = make_game(client).json()["id"]
+    assert send(client, gameid, "jonathan", "a" * 501).status_code == 422
+
+
+def test_chat_for_missing_game_is_404(client):
+    assert client.get(f"/games/{uuid4()}/messages").status_code == 404
+
+
+def test_cancelling_game_deletes_its_chat(client):
+    gameid, headers = host_game(client)
+    send(client, gameid, "jonathan", "hi")
+    assert client.delete(f"/games/{gameid}", headers=headers).status_code == 204
+    assert client.get(f"/games/{gameid}/messages").status_code == 404

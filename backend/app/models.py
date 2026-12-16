@@ -18,6 +18,8 @@ class gameRow(Base):
     hosttokenhash: Mapped[str | None]=mapped_column(String(64), nullable=True)
 
     players: Mapped[list["playerRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="playerRow.id")
+    messages: Mapped[list["messageRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="messageRow.id")
+
 
 class playerRow(Base):
     __tablename__ = "game_participants"
@@ -29,3 +31,15 @@ class playerRow(Base):
     joined_at: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     game: Mapped[gameRow]=relationship(back_populates="players")
+
+
+class messageRow(Base):
+    __tablename__="game_messages"
+
+    id: Mapped[int]=mapped_column(Integer, primary_key=True, autoincrement=True)
+    game_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("games.id", ondelete="CASCADE"), index=True)
+    author: Mapped[str]=mapped_column(String(50))
+    text: Mapped[str]=mapped_column(String(500))
+    sentat: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    game: Mapped[gameRow]=relationship(back_populates="messages")

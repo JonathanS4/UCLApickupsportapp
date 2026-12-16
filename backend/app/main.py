@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import Base, engine, getdb
-from app.models import gameRow, playerRow
+from app.models import gameRow, playerRow, messageRow
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator, model_validator, computed_field, ValidationError
 from datetime import datetime, timezone, timedelta
@@ -23,6 +23,7 @@ app.add_middleware(CORSMiddleware,
 maxplayers={"basketball":10,"soccer":22}
 maxduration=240
 maxnamelength=30
+maxmessagelength=500
 
 pacific=ZoneInfo("America/Los_Angeles")
 
@@ -287,6 +288,41 @@ def editgame(gameid: UUID, changes: updategame, x_host_token: str | None=Header(
     row.duration=checked.duration
     db.commit()
     return togame(row)
+
+class sendmessage(BaseModel):
+    author: str=Field(min_length=1, max_length=maxnamelength)
+    text: str=Field(min_length=1, max_length=maxmessagelength)
+
+class message(BaseModel):
+    id: int
+    author: str
+    text: str
+    sentat: datetime
+
+def tomessage(row: messageRow) -> message:
+    return message(id=row.id, author=row.author, text=row.text, sentat=timeToPacific(row.sentat))
+
+@app.get("/games/{gameid}/messages", response_model=list[message])
+def listmessages(gameid: UUID, db: Session=Depends(getdb)):
+    row=findgame(db, gameid)
+    results=[]
+    for m in row.messages:
+        results.append(tomessage(m))
+    return results
+
+@app.post("/games/{gameid}/messages", response_model=message, status_code=201)
+def postmessage(gameid: UUID, body: sendmessage, db: Session=Depends(getdb)):
+    row=findgame(db, gameid)
+    author=body.author.strip()
+    text=body.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Message cannot be blank")
+    if author not in [p.playername for p in row.players]:
+        raise HTTPException(status_code=403, detail="Only players in this game can chat")
+    newmessage=messageRow(author=author, text=text)
+    row.messages.append(newmessage)
+    db.commit()
+    return tomessage(newmessage)
 
 @app.get("/locations",response_model=list[Location])
 def listoflocations():
