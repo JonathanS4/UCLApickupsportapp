@@ -20,6 +20,7 @@ export function GameCard({
 }) {
   const mine = game.players.includes(CURRENT_USER)
   const full = spotsLeft(game) === 0
+  const started = game.source === "api" && extra.phase !== "upcoming"
   const shown = game.players.slice(0, 4)
   const overflow = game.players.length - shown.length
   return (
@@ -55,8 +56,8 @@ export function GameCard({
           {overflow > 0 && <span className="ml-2 text-xs font-semibold text-[#1E1E1E]/50">+{overflow}</span>}
         </div>
       </button>
-      <Button className="mt-3 w-full" tone={mine ? "ghost" : "gold"} disabled={joining || (!mine && full)} onClick={mine ? onOpen : onJoin}>
-        {joining ? "Joining…" : mine ? "View game" : full ? "Full" : "Join"}
+      <Button className="mt-3 w-full" tone={mine ? "ghost" : "gold"} disabled={joining || (!mine && (full || started))} onClick={mine ? onOpen : onJoin}>
+        {joining ? "Joining…" : mine ? "View game" : started ? "Started" : full ? "Full" : "Join"}
       </Button>
     </article>
   )

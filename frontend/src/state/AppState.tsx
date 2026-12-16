@@ -145,7 +145,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setExtras((prev) => {
         const next = { ...prev }
         for (const game of remote) {
-          if (!next[game.id]) next[game.id] = defaultExtras(game)
+          const phase = game.status === "in progress" ? "live" : game.status === "ended" ? "completed" : "upcoming"
+          next[game.id] = { ...(next[game.id] ?? defaultExtras(game)), phase }
         }
         return next
       })

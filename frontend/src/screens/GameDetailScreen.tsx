@@ -33,7 +33,7 @@ export function GameDetailScreen() {
   const isHost = game.source === "api" && hostToken(game.id) !== null
   const readyParty = app.party.members.filter((member) => member.ready).map((member) => member.name)
   const incoming = readyParty.filter((name) => !game.players.includes(name))
-  const canBring = app.party.sports === game.sports && incoming.length > 0 && extra.phase !== "completed" && spotsLeft(game) >= incoming.length
+  const canBring = app.party.sports === game.sports && incoming.length > 0 && (game.source === "api" ? extra.phase === "upcoming" : extra.phase !== "completed") && spotsLeft(game) >= incoming.length
   return (
     <div className="space-y-3 px-4 pb-6">
       <button className="inline-flex items-center gap-1 text-sm font-semibold text-[#2774AE]" onClick={() => app.setOpenGameId(null)}>
@@ -61,7 +61,7 @@ export function GameDetailScreen() {
             </li>
           ))}
         </ul>
-        {!mine && extra.phase !== "completed" && (
+        {!mine && (game.source === "api" ? extra.phase === "upcoming" : extra.phase !== "completed") && (
           <Button className="mt-3 w-full" tone="gold" disabled={app.joiningId === game.id || spotsLeft(game) === 0} onClick={() => void app.joinGame(game.id)}>
             {spotsLeft(game) === 0 ? "Full" : "Join this game"}
           </Button>
