@@ -1,6 +1,6 @@
 import { inferFormat } from "../constants/sports"
 import { venueIdFromLocation } from "../constants/venues"
-import type { ApiGame, EquipmentItem, GameExtras, Sport } from "../types"
+import type { ApiGame, EquipmentItem, GameExtras, Phase, Sport } from "../types"
 
 export function initials(name: string) {
   return name
@@ -46,11 +46,18 @@ export function defaultEquipment(sports: Sport): EquipmentItem[] {
   ]
 }
 
+// Turn the backend's status into the app's phase
+export function phaseFromStatus(status: string | undefined): Phase {
+  if (status === "ended") return "completed"
+  if (status === "in progress") return "live"
+  return "upcoming"
+}
+
 export function defaultExtras(game: ApiGame): GameExtras {
   return {
     format: inferFormat(game.sports, game.maxplayers),
     venueId: venueIdFromLocation(game.location),
-    phase: "upcoming",
+    phase: phaseFromStatus(game.status),
     equipment: defaultEquipment(game.sports),
     messages: [],
   }

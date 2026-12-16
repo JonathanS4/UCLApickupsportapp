@@ -31,7 +31,7 @@ export function GameDetailScreen() {
   const mine = game.players.includes(CURRENT_USER)
   const readyParty = app.party.members.filter((member) => member.ready).map((member) => member.name)
   const incoming = readyParty.filter((name) => !game.players.includes(name))
-  const canBring = app.party.sports === game.sports && incoming.length > 0 && extra.phase !== "completed" && spotsLeft(game) >= incoming.length
+  const canBring = app.party.sports === game.sports && incoming.length > 0 && extra.phase === "upcoming" && spotsLeft(game) >= incoming.length
   return (
     <div className="space-y-3 px-4 pb-6">
       <button className="inline-flex items-center gap-1 text-sm font-semibold text-[#2774AE]" onClick={() => app.setOpenGameId(null)}>
@@ -59,7 +59,7 @@ export function GameDetailScreen() {
             </li>
           ))}
         </ul>
-        {!mine && extra.phase !== "completed" && (
+        {!mine && extra.phase === "upcoming" && (
           <Button className="mt-3 w-full" tone="gold" disabled={app.joiningId === game.id || spotsLeft(game) === 0} onClick={() => void app.joinGame(game.id)}>
             {spotsLeft(game) === 0 ? "Full" : "Join this game"}
           </Button>
@@ -69,8 +69,8 @@ export function GameDetailScreen() {
             Bring party ({incoming.length}/{teamSize(app.party.format)} ready not in yet)
           </Button>
         )}
-        {mine && (
-          <Button className="mt-2 w-full" tone="ghost" onClick={() => app.leaveGame(game.id)}>
+        {mine && extra.phase === "upcoming" && game.host !== CURRENT_USER && (
+          <Button className="mt-2 w-full" tone="ghost" onClick={() => void app.leaveGame(game.id)}>
             Leave game
           </Button>
         )}

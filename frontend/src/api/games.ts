@@ -27,11 +27,22 @@ function forDisplay(game: ApiGame & { locationname?: string }): ApiGame {
   return { ...game, location: game.locationname ?? game.location }
 }
 
-export async function fetchGames() {
-  const response = await fetch(`${API_URL}/games`, { signal: AbortSignal.timeout(4000) })
+async function getList(url: string | URL) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
   const data = await read(response)
   if (!Array.isArray(data)) throw new ApiError("Unexpected games payload", 500)
   return (data as ApiGame[]).map(forDisplay)
+}
+
+// Open games for everyone, plus this player's own games including ones that ended
+// (GET /games hides ended games, but the Games tab shows them under "Wrapped").
+export async function fetchGames(playerName: string) {
+  const mineUrl = new URL(`${API_URL}/players/${encodeURIComponent(playerName)}/games`)
+  mineUrl.searchParams.set("include_past", "true")
+  const [open, mine] = await Promise.all([getList(`${API_URL}/games`), getList(mineUrl)])
+  const byId = new Map<string, ApiGame>()
+  for (const game of [...open, ...mine]) byId.set(game.id, game)
+  return [...byId.values()]
 }
 export async function createGame(body: CreateGameBody) {
   const response = await fetch(`${API_URL}/games`, {
@@ -46,5 +57,11 @@ export async function joinGameApi(id: string, playerName: string) {
   const url = new URL(`${API_URL}/games/${id}/join`)
   url.searchParams.set("playername", playerName)
   const response = await fetch(url, { method: "POST", signal: AbortSignal.timeout(4000) })
+  return forDisplay((await read(response)) as ApiGame)
+}
+export async function leaveGameApi(id: string, playerName: string) {
+  const url = new URL(`${API_URL}/games/${id}/join`)
+  url.searchParams.set("playername", playerName)
+  const response = await fetch(url, { method: "DELETE", signal: AbortSignal.timeout(4000) })
   return forDisplay((await read(response)) as ApiGame)
 }

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { ApiError, createGame, fetchGames, joinGameApi } from "../api/games"
+import { ApiError, createGame, fetchGames, joinGameApi, leaveGameApi } from "../api/games"
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
 import { VENUES } from "../constants/venues"
@@ -21,7 +21,7 @@ import type {
   Toast,
   Venue,
 } from "../types"
-import { defaultExtras } from "../utils/format"
+import { defaultExtras, phaseFromStatus } from "../utils/format"
 
 interface Snapshot {
   games: Game[]
@@ -77,7 +77,7 @@ interface AppController {
   leaveDeck: (venueId: string) => void
   rotateCourt: (venueId: string) => void
   joinGame: (id: string, names?: string[]) => Promise<void>
-  leaveGame: (id: string) => void
+  leaveGame: (id: string) => Promise<void>
   hostGame: (input: HostInput) => Promise<void>
   toggleEquipment: (gameId: string, itemId: string) => void
   sendMessage: (gameId: string, text: string) => void
@@ -135,7 +135,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const remote = await fetchGames()
+      const remote = await fetchGames(CURRENT_USER)
       setApiOnline(true)
       setGames((prev) => {
         const local = prev.filter((game) => game.source === "local")
@@ -144,7 +144,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setExtras((prev) => {
         const next = { ...prev }
         for (const game of remote) {
-          if (!next[game.id]) next[game.id] = defaultExtras(game)
+          const phase = phaseFromStatus(game.status)
+          // New game: set up its extras. Known game: keep chat/equipment, just update the phase.
+          next[game.id] = next[game.id] ? { ...next[game.id], phase } : defaultExtras(game)
         }
         return next
       })
@@ -157,6 +159,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh()
+    // Check the backend every 30 seconds so new games and live/wrapped changes show up
+    const timer = setInterval(() => void refresh(), 30_000)
+    return () => clearInterval(timer)
   }, [refresh])
 
   const setSportFilter = useCallback((sports: Sport | "all") => {
@@ -386,11 +391,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const leaveGame = useCallback(
-    (id: string) => {
+    async (id: string) => {
       const game = live.current.games.find((item) => item.id === id)
       if (!game) return
       if (game.source === "api") {
-        toast("The pickup API doesn't have a leave endpoint yet.")
+        try {
+          const latest: Game = { ...(await leaveGameApi(id, CURRENT_USER)), source: "api" }
+          setGames((prev) => prev.map((item) => (item.id === id ? latest : item)))
+          toast("You left the game.")
+        } catch (error) {
+          toast(error instanceof Error ? error.message : "Could not leave")
+        }
         return
       }
       setGames((prev) =>
