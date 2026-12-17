@@ -132,14 +132,19 @@ export function GameDetailScreen() {
           className="mt-3 flex gap-2"
           onSubmit={(event) => {
             event.preventDefault()
-            void app.sendMessage(game.id, draft)
-            setDraft("")
+            const sent = draft
+            void app.sendMessage(game.id, sent).then((ok) => {
+              // only clear the box if it worked (and you haven't typed something new since)
+              if (ok) setDraft((current) => (current === sent ? "" : current))
+            })
           }}
         >
           <input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="Message the run"
+            placeholder={mine ? "Message the run" : "Join the game to chat"}
+            disabled={!mine}
+            maxLength={500}
             className="min-w-0 flex-1 rounded-2xl bg-[#F4F6F8] px-3 py-3 text-sm outline-none ring-1 ring-black/5"
           />
           <button className="grid h-12 w-12 place-items-center rounded-2xl bg-[#FFD100]" aria-label="Send" type="submit">

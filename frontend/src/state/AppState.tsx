@@ -82,7 +82,7 @@ interface AppController {
   cancelGame: (id: string) => Promise<void>
   hostGame: (input: HostInput) => Promise<void>
   toggleEquipment: (gameId: string, itemId: string) => void
-  sendMessage: (gameId: string, text: string) => Promise<void>
+  sendMessage: (gameId: string, text: string) => Promise<boolean>
   endorse: (player: string, label: EndorsementLabel, gameLocation: string) => void
   refresh: () => Promise<boolean>
   deckLabel: () => string
@@ -91,6 +91,7 @@ interface AppController {
 const AppContext = createContext<AppController | null>(null)
 
 const seed = buildSeed()
+const seedIds = new Set(seed.games.map((game) => game.id))
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [tab, setTab] = useState<TabId>("explore")
@@ -143,7 +144,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const remote = await fetchGames(CURRENT_USER)
       setApiOnline(true)
       setGames((prev) => {
-        const local = prev.filter((game) => game.source === "local")
+        const local = prev.filter((game) => game.source === "local" && !seedIds.has(game.id))
         return [...remote.map((game) => ({ ...game, source: "api" as const })), ...local]
       })
       setExtras((prev) => {
@@ -462,6 +463,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         starttime: input.starttime,
         maxplayers: gameCapacity(input.format),
         skilllevel: input.skilllevel,
+        duration: input.duration,
       }
       setHosting(true)
       try {
@@ -560,16 +562,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const sendMessage = useCallback(async (gameId: string, text: string) => {
     const value = text.trim()
-    if (!value) return
+    if (!value) return false
     const game = live.current.games.find((item) => item.id === gameId)
     if (game?.source === "api") {
       try {
         await sendMessageApi(gameId, value)
         setMessages(gameId, await fetchMessages(gameId))
+        return true
       } catch (error) {
         toast(error instanceof Error ? error.message : "Could not send")
+        return false
       }
-      return
     }
     setExtras((prev) => {
       const extra = prev[gameId]
@@ -585,6 +588,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
       }
     })
+    return true
   }, [setMessages, toast])
 
   const endorse = useCallback(

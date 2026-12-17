@@ -37,6 +37,7 @@ export interface CreateGameBody {
   starttime: string
   maxplayers: number
   skilllevel: SkillLevel
+  duration: number
 }
 
 export interface EquipmentItem {
@@ -115,6 +116,7 @@ export interface HostInput {
   skilllevel: SkillLevel
   venueId: string
   starttime: string
+  duration: number
 }
 
 export interface Toast {
