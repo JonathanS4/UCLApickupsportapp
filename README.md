@@ -1,6 +1,9 @@
-# UCLA Pickup Sports App — Backend
+# BruinPlay — UCLA Pickup Sports
 
-FastAPI backend for organizing pickup basketball and soccer games at UCLA.
+Find, host and join pickup basketball and soccer games at UCLA.
+
+- **Backend:** FastAPI + SQLAlchemy + Alembic (`backend/`)
+- **Frontend:** React + Vite + Tailwind (`frontend/`)
 
 ## Setup
 
@@ -13,49 +16,164 @@ cd backend
 python3.12 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-alembic upgrade head        # creates the tables; rerun after pulling new migrations
+alembic upgrade head        # creates/updates the tables; rerun after every pull
 fastapi dev app/main.py
 ```
 
-Interactive docs: http://127.0.0.1:8000/docs
-
-Tests: `pytest` (from `backend/`)
+- API: http://127.0.0.1:8000
+- Interactive docs: http://127.0.0.1:8000/docs
+- Tests: `pytest` (from `backend/`, with the venv on)
 
 ### Frontend
 
+Needs [Node.js](https://nodejs.org) (LTS).
+
 ```bash
 cd frontend
-npm install
+npm install                 # first time, and after package changes
 npm run dev
 ```
 
-Open http://localhost:5173. The frontend talks to http://127.0.0.1:8000 by default; set `VITE_API_URL` to change that.
+Open http://localhost:3000. You'll see the login screen first; create an account to get in.
+The frontend talks to http://127.0.0.1:8000 by default; set `VITE_API_URL` to change that.
+
+### After pulling new changes
+
+```bash
+cd backend && source venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head
+pytest
+```
+
+## Accounts
+
+Most actions need you to be logged in.
+
+1. Sign up or log in with `POST /auth/signup` or `POST /auth/login`, sending `{"username": "...", "password": "..."}`.
+2. The response includes a `token`.
+3. Send it on every request that needs a login:
+   ```
+   Authorization: Bearer <token>
+   ```
+
+Your name in the app always comes from your login, never from something you type into a request.
+So there's no `playername`, `host` or `author` to send.
+
+- Usernames: 3–30 characters (letters, numbers, spaces, `.` `_` `-`). Capitals don't matter for uniqueness or logging in, so "Jonathan" and "jonathan" are the same account.
+- Passwords: at least 8 characters. Stored only as a scrypt hash, never in plain text.
+- A login lasts 30 days. Logging out ends that device's login only.
+
+To try logged-in endpoints in the interactive docs: run `/auth/signup` or `/auth/login`, copy the `token`, then paste `Bearer <token>` into the endpoint's `authorization` field.
 
 ## Endpoints
 
+🔒 = must be logged in (`Authorization: Bearer <token>`)
+
+### Accounts
+
 | Method | Path | What it does |
 |--------|------|--------------|
-| POST | `/games` | Create a game (creator becomes host) |
+| POST | `/auth/signup` | Create an account, returns `{username, token}` |
+| POST | `/auth/login` | Log in, returns `{username, token}` |
+| GET | `/auth/me` 🔒 | Who am I? Returns `{username}` |
+| POST | `/auth/logout` 🔒 | End this device's login |
+
+### Games
+
+| Method | Path | What it does |
+|--------|------|--------------|
+| GET | `/games` | List current games (filters: `sports`, `location`, `skilllevel`, `status`, `include_past`) |
+| POST | `/games` 🔒 | Create a game. You become the host and the first player |
 | GET | `/games/{gameid}` | Get one game |
-| PATCH | `/games/{gameid}` | Edit a game (needs `X-Host-Token`) |
-| DELETE | `/games/{gameid}` | Cancel a game (needs `X-Host-Token`) |
-| POST | `/games/{gameid}/join?playername=...` | Join a game |
-| DELETE | `/games/{gameid}/join?playername=...` | Leave a game |
-| GET | `/players/{playername}/games` | Games a player has joined |
+| PATCH | `/games/{gameid}` 🔒 | Edit a game (host only) |
+| DELETE | `/games/{gameid}` 🔒 | Cancel a game and its chat (host only) |
+| POST | `/games/{gameid}/join` 🔒 | Join a game |
+| DELETE | `/games/{gameid}/join` 🔒 | Leave a game (the host can't leave; cancel instead) |
+| GET | `/players/{playername}/games` | Games a player is in (add `?include_past=true` for ended ones) |
+
+### Team chat
+
+| Method | Path | What it does |
+|--------|------|--------------|
+| GET | `/games/{gameid}/messages` | A game's chat, oldest first |
+| POST | `/games/{gameid}/messages` 🔒 | Post `{"text": "..."}` (players in that game only) |
+
+### Reference
+
+| Method | Path | What it does |
+|--------|------|--------------|
 | GET | `/locations` | Valid locations and their sports |
 | GET | `/sports` | Sports and their max player limits |
-| GET | `/games` | List current games (filters: `sports`, `location`, `skilllevel`, `status`, `include_past`) |
 
-## Rules
+## Game rules
 
-- `host`: required when creating a game. The host is automatically added as a player. `POST /games` returns a `hosttoken` once; send it as the `X-Host-Token` header to edit or cancel the game. Games created before this change have no token.
-- `sports`: `"basketball"` or `"soccer"` (any casing, stored lowercase)
-- `location`: must be a location **id** from `GET /locations`, and that location must support
-- `duration`: minutes, default 90, 15–240 in 15-minute steps. Responses include `endtime`.
-- `status` can also be `"in progress"` or `"ended"`. `GET /games` shows games until they end.
-- Filtering by `skilllevel` also includes games marked `"all"`.
-- Player and host names: 1–30 characters.
-- `GET /players/{playername}/games` hides ended games. Add `?include_past=true` to include them.
+- `sports`: `"basketball"` or `"soccer"` (any casing, stored lowercase).
+- `location`: a location **id** from the table below, and that location must support the sport. Any casing; extra spaces are trimmed.
+- `maxplayers`: at least 2; basketball max 10, soccer max 22. Can't be lowered below the number of players already joined.
+- `skilllevel`: `"beginner"`, `"intermediate"`, `"advanced"` or `"all"` (default `"all"`).
+- `starttime`: in the future and on a 15-minute mark (:00, :15, :30, :45). Times without a time zone are treated as Pacific.
+- `duration`: minutes, default 90, 15–240 in 15-minute steps.
+- You can't join a game once it has started.
+- Chat messages: 1–500 characters, from players in the game only.
 
-## Response Extras
-Every game includes `id`, `host`, `players`, `locationname`, `duration`, `endtime`, `spotsremaining`, and `status`.
+### Listing
+
+- `GET /games` shows games until they **end** (so games in progress are still listed). Add `?include_past=true` to include ended games.
+- Filtering by `skilllevel` also includes games marked `"all"`, since anyone can join those.
+- `location` and `sports` filters ignore capitals and extra spaces.
+
+### Locations
+
+| id | Name | Sports |
+|----|------|--------|
+| `wooden` | John Wooden Center | basketball |
+| `drake` | Drake Stadium | soccer |
+| `sunset` | Sunset Canyon Rec Center | basketball, soccer |
+| `hitch` | Hitch Basketball Courts | basketball |
+| `sycamore` | Sycamore Park | basketball, soccer |
+
+## What a game looks like
+
+Every game includes `id`, `sports`, `location`, `locationname`, `starttime`, `endtime`, `duration`, `maxplayers`, `skilllevel`, `host`, `players`, `spotsremaining` and `status`.
+
+`status` is one of:
+
+| status | meaning |
+|--------|---------|
+| `"open"` | more than 3 spots left |
+| `"almost full"` | 3 or fewer spots left |
+| `"full"` | no spots left |
+| `"in progress"` | started, not over yet |
+| `"ended"` | over |
+
+## Errors
+
+| Code | When |
+|------|------|
+| **400** | Already joined, not in the game, game already started, host trying to leave, blank message |
+| **401** | Not logged in, login expired, or wrong username/password |
+| **403** | Only the host can edit/cancel; only players can chat |
+| **404** | Game not found |
+| **409** | Game is full; max players below current player count; username taken |
+| **422** | Invalid input (the reason is in `detail`) |
+
+## Data
+
+Stored in a database through SQLAlchemy (`backend/app/db.py`): SQLite (`backend/pickup.db`) locally, or whatever `DATABASE_URL` points to. Data survives server restarts.
+
+Table changes go through **Alembic** migrations (`backend/alembic/versions/`):
+
+```bash
+# after changing backend/app/models.py
+alembic revision --autogenerate -m "describe the change"
+alembic upgrade head
+```
+
+Commit the new migration file along with your code.
+
+## Team workflow
+
+1. `git pull --no-edit` before starting.
+2. Run `pytest` before every push.
+3. Push from the main project folder (not `backend/` or `frontend/`), so `git add .` picks up everything.
