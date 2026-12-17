@@ -91,6 +91,7 @@ interface AppController {
 const AppContext = createContext<AppController | null>(null)
 
 const seed = buildSeed()
+const seedIds = new Set(seed.games.map((game) => game.id))
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [tab, setTab] = useState<TabId>("explore")
@@ -140,7 +141,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const remote = await fetchGames(CURRENT_USER)
       setApiOnline(true)
       setGames((prev) => {
-        const local = prev.filter((game) => game.source === "local")
+        const local = prev.filter((game) => game.source === "local" && !seedIds.has(game.id))
         return [...remote.map((game) => ({ ...game, source: "api" as const })), ...local]
       })
       setExtras((prev) => {
