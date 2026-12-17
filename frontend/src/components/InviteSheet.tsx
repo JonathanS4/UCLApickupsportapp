@@ -1,9 +1,9 @@
-import { FRIENDS } from "../constants/profile"
+import { CURRENT_USER, FRIENDS } from "../constants/profile"
 import { useApp } from "../state/AppState"
 import { Avatar, Sheet } from "./ui"
 export function InviteSheet() {
   const { party, invite, setInviteOpen } = useApp()
-  const available = FRIENDS.filter((name) => !party.members.some((member) => member.name === name))
+  const available = FRIENDS.filter((name) => name !== CURRENT_USER && !party.members.some((member) => member.name === name))
   return (
     <Sheet title="Invite" onClose={() => setInviteOpen(false)}>
       {available.length === 0 ? (

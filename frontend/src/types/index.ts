@@ -37,7 +37,6 @@ export interface CreateGameBody {
   starttime: string
   maxplayers: number
   skilllevel: SkillLevel
-  host: string
 }
 
 export interface EquipmentItem {

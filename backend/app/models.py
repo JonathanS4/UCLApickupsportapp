@@ -15,7 +15,6 @@ class gameRow(Base):
     skilllevel: Mapped[str]=mapped_column(String(20), default="all")
     host: Mapped[str]=mapped_column(String, nullable=False)
     duration: Mapped[int]=mapped_column(Integer, default=90, server_default="90")
-    hosttokenhash: Mapped[str | None]=mapped_column(String(64), nullable=True)
 
     players: Mapped[list["playerRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="playerRow.id")
     messages: Mapped[list["messageRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="messageRow.id")
@@ -43,3 +42,27 @@ class messageRow(Base):
     sentat: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     game: Mapped[gameRow]=relationship(back_populates="messages")
+
+class userRow(Base):
+    __tablename__="users"
+
+    id: Mapped[int]=mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str]=mapped_column(String(30))
+    # lowercase copy so "Jonathan" and "jonathan" count as the same name
+    usernamekey: Mapped[str]=mapped_column(String(30), unique=True, index=True)
+    passwordhash: Mapped[str]=mapped_column(String(200))
+    createdat: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    sessions: Mapped[list["sessionRow"]]=relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class sessionRow(Base):
+    __tablename__="sessions"
+
+    id: Mapped[int]=mapped_column(Integer, primary_key=True, autoincrement=True)
+    # we only store a hash of the token, never the token itself
+    tokenhash: Mapped[str]=mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    createdat: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    user: Mapped[userRow]=relationship(back_populates="sessions")

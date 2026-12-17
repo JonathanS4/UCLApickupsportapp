@@ -1,11 +1,10 @@
-import hashlib
-import secrets
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import FastAPI, HTTPException, Depends
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import Base, engine, getdb
-from app.models import gameRow, playerRow, messageRow
+from app.models import gameRow, playerRow, messageRow, userRow
+from app.auth import router as authrouter, currentuser
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator, model_validator, computed_field, ValidationError
 from datetime import datetime, timezone, timedelta
@@ -14,6 +13,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 app=FastAPI(title="UCLA Pickup Sports API")
+app.include_router(authrouter)  # /auth/signup, /auth/login, /auth/me, /auth/logout
 
 app.add_middleware(CORSMiddleware,
                    allow_origins=["http://localhost:5173","http://127.0.0.1:5173","http://localhost:3000"],
@@ -22,7 +22,6 @@ app.add_middleware(CORSMiddleware,
 
 maxplayers={"basketball":10,"soccer":22}
 maxduration=240
-maxnamelength=30
 maxmessagelength=500
 
 pacific=ZoneInfo("America/Los_Angeles")
@@ -33,7 +32,6 @@ class creategame(BaseModel):
     starttime: datetime
     maxplayers: int=Field(gt=1)
     skilllevel: Literal["beginner","intermediate","advanced","all"] = "all"
-    host: str=Field(min_length=1, max_length=maxnamelength)
     duration: int=Field(default=90, ge=15, le=maxduration, multiple_of=15)  # minutes
 
     @field_validator("sports","skilllevel","location",mode="before")
@@ -124,10 +122,6 @@ class game(BaseModel):
         else:
             return "open"
 
-class createdgame(game):
-    # Only returned once, to whoever created the game
-    hosttoken: str
-
 class updategame(BaseModel):
     location: str | None=None
     starttime:datetime | None=None
@@ -167,12 +161,9 @@ def findgame(db: Session, gameid: UUID, lock: bool=False) -> gameRow:
         raise HTTPException(status_code=404, detail="Game not found")
     return row
 
-def hashtoken(token: str)->str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-def checkhost(row: gameRow, token: str | None):
-    # Player names are public, so they can't prove who the host is. The token can.
-    if not token or not row.hosttokenhash or not secrets.compare_digest(hashtoken(token), row.hosttokenhash):
+def checkhost(row: gameRow, user: userRow):
+    # The logged-in user has to be the one who created the game
+    if row.host!=user.username:
         raise HTTPException(status_code=403, detail="Only host has this function")
 
 @app.get("/")
@@ -208,18 +199,17 @@ def listgames(sports: str | None=None, location: str | None=None, status: str | 
         results=filtered
     return results
 
-@app.post("/games",response_model=createdgame,status_code=201)
-def makegame(gamein: creategame, db: Session=Depends(getdb)):
-    host=gamein.host.strip()
-    token=secrets.token_urlsafe(32)
+@app.post("/games",response_model=game,status_code=201)
+def makegame(gamein: creategame, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
+    host=user.username
     row=gameRow(sports=gamein.sports, location=gamein.location,
         starttime=gamein.starttime.astimezone(timezone.utc), 
         maxplayers=gamein.maxplayers, skilllevel=gamein.skilllevel,
-        host=host, duration=gamein.duration, hosttokenhash=hashtoken(token),)
+        host=host, duration=gamein.duration,)
     row.players.append(playerRow(playername=host))
     db.add(row)
     db.commit()
-    return createdgame(**togame(row).model_dump(include=set(game.model_fields)), hosttoken=token)
+    return togame(row)
     
 
 @app.get("/games/{gameid}",response_model=game)
@@ -227,12 +217,8 @@ def getgame(gameid: UUID, db: Session=Depends(getdb)):
     return togame(findgame(db, gameid))
 
 @app.post("/games/{gameid}/join",response_model=game)
-def joingame(gameid: UUID, playername: str, db: Session=Depends(getdb)):
-    playername=playername.strip()
-    if not playername:
-        raise HTTPException(status_code=400, detail="Player name cannot be blank")
-    if len(playername)>maxnamelength:
-        raise HTTPException(status_code=400, detail=f"Player name can be at most {maxnamelength} characters")
+def joingame(gameid: UUID, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
+    playername=user.username
     row=findgame(db, gameid, lock=True)
     if timeToPacific(row.starttime)<=datetime.now(pacific):
         raise HTTPException(status_code=400, detail="Game already started")
@@ -249,31 +235,31 @@ def joingame(gameid: UUID, playername: str, db: Session=Depends(getdb)):
     return togame(row)
 
 @app.delete("/games/{gameid}/join",response_model=game)
-def leavegame(gameid: UUID, playername: str, db: Session=Depends(getdb)):
+def leavegame(gameid: UUID, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
     row=findgame(db, gameid, lock=True)
-    name=playername.strip()
+    name=user.username
     if name == row.host:
         raise HTTPException(status_code=400, detail="Host can't leave their own game; cancel it instead")
     for p in row.players:
-        if p.playername==playername.strip():
+        if p.playername==name:
             row.players.remove(p)
             db.commit()
             return togame(row)
     raise HTTPException(status_code=400,detail="Player is not in this game")
 
 @app.delete("/games/{gameid}",status_code=204)
-def cancelgame(gameid: UUID, x_host_token: str | None=Header(default=None), db: Session=Depends(getdb)):
+def cancelgame(gameid: UUID, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
     row=findgame(db, gameid)
-    checkhost(row, x_host_token)
+    checkhost(row, user)
     db.delete(row)
     db.commit()
 
 @app.patch("/games/{gameid}",response_model=game)
-def editgame(gameid: UUID, changes: updategame, x_host_token: str | None=Header(default=None), db: Session=Depends(getdb)):
+def editgame(gameid: UUID, changes: updategame, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
     row=findgame(db, gameid, lock=True)
-    checkhost(row, x_host_token)
+    checkhost(row, user)
     current=togame(row).model_dump(
-        include={"sports","location","starttime","maxplayers","skilllevel","host","duration"})
+        include={"sports","location","starttime","maxplayers","skilllevel","duration"})
     current.update(changes.model_dump(exclude_unset=True))
     try:
         checked=creategame(**current)
@@ -290,7 +276,6 @@ def editgame(gameid: UUID, changes: updategame, x_host_token: str | None=Header(
     return togame(row)
 
 class sendmessage(BaseModel):
-    author: str=Field(min_length=1, max_length=maxnamelength)
     text: str=Field(min_length=1, max_length=maxmessagelength)
 
 class message(BaseModel):
@@ -311,9 +296,9 @@ def listmessages(gameid: UUID, db: Session=Depends(getdb)):
     return results
 
 @app.post("/games/{gameid}/messages", response_model=message, status_code=201)
-def postmessage(gameid: UUID, body: sendmessage, db: Session=Depends(getdb)):
+def postmessage(gameid: UUID, body: sendmessage, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
     row=findgame(db, gameid)
-    author=body.author.strip()
+    author=user.username
     text=body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Message cannot be blank")

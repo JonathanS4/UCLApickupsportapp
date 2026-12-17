@@ -1,5 +1,6 @@
-import type { ApiGame, CreateGameBody } from "../types"
+import type { ApiGame, ChatMessage, CreateGameBody } from "../types"
 import { detailText } from "../utils/format"
+import { authHeaders, loginExpired } from "./auth"
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000"
 export class ApiError extends Error {
   status: number
@@ -9,6 +10,8 @@ export class ApiError extends Error {
   }
 }
 async function read(response: Response) {
+  // 401 = our login is missing or expired: drop it and go back to the login screen
+  if (response.status === 401) loginExpired()
   if (!response.ok) {
     let detail: unknown = response.statusText
     try {
@@ -47,46 +50,59 @@ export async function fetchGames(playerName: string) {
 export async function createGame(body: CreateGameBody) {
   const response = await fetch(`${API_URL}/games`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(4000),
   })
-  const { hosttoken, ...game } = (await read(response)) as ApiGame & { hosttoken: string }
-  saveHostToken(game.id, hosttoken)
-  return forDisplay(game)
-}
-const tokenKey = (id: string) => `hosttoken:${id}`
-function saveHostToken(id: string, token: string) {
-  try {
-    localStorage.setItem(tokenKey(id), token)
-  } catch {
-    // storage unavailable: the game still works, this browser just can't cancel it
-  }
-}
-export function hostToken(id: string) {
-  try {
-    return localStorage.getItem(tokenKey(id))
-  } catch {
-    return null
-  }
+  return forDisplay((await read(response)) as ApiGame)
 }
 export async function cancelGameApi(id: string) {
   const response = await fetch(`${API_URL}/games/${id}`, {
     method: "DELETE",
-    headers: { "X-Host-Token": hostToken(id) ?? "" },
+    headers: authHeaders(),
     signal: AbortSignal.timeout(4000),
   })
+  // 204 means "done, nothing to send back", so only read the body when something went wrong
   if (!response.ok) await read(response)
 }
-export async function leaveGameApi(id: string, playerName: string) {
-  const url = new URL(`${API_URL}/games/${id}/join`)
-  url.searchParams.set("playername", playerName)
-  const response = await fetch(url, { method: "DELETE", signal: AbortSignal.timeout(4000) })
+// Join and leave act as whoever is logged in, so there's no name to pass
+export async function leaveGameApi(id: string) {
+  const response = await fetch(`${API_URL}/games/${id}/join`, {
+    method: "DELETE",
+    headers: authHeaders(),
+    signal: AbortSignal.timeout(4000),
+  })
   return forDisplay((await read(response)) as ApiGame)
 }
-export async function joinGameApi(id: string, playerName: string) {
-  const url = new URL(`${API_URL}/games/${id}/join`)
-  url.searchParams.set("playername", playerName)
-  const response = await fetch(url, { method: "POST", signal: AbortSignal.timeout(4000) })
+export async function joinGameApi(id: string) {
+  const response = await fetch(`${API_URL}/games/${id}/join`, {
+    method: "POST",
+    headers: authHeaders(),
+    signal: AbortSignal.timeout(4000),
+  })
   return forDisplay((await read(response)) as ApiGame)
+}
+
+// ---------- team chat ----------
+interface ApiMessage {
+  id: number
+  author: string
+  text: string
+  sentat: string
+}
+function toChat(message: ApiMessage): ChatMessage {
+  return { id: String(message.id), author: message.author, text: message.text, at: message.sentat }
+}
+export async function fetchMessages(gameId: string) {
+  const response = await fetch(`${API_URL}/games/${gameId}/messages`, { signal: AbortSignal.timeout(4000) })
+  return ((await read(response)) as ApiMessage[]).map(toChat)
+}
+export async function sendMessageApi(gameId: string, text: string) {
+  const response = await fetch(`${API_URL}/games/${gameId}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout(4000),
+  })
+  return toChat((await read(response)) as ApiMessage)
 }

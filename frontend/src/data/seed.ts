@@ -17,7 +17,7 @@ export function buildSeed(): { games: Game[]; extras: Record<string, GameExtras>
       starttime: at(-0.4),
       maxplayers: 6,
       skilllevel: "advanced",
-      players: ["Maya Chen", "Noah Kim", "Aisha Brooks", "Evan Cho", "Jordan Hale", "Chris Patel"],
+      players: [CURRENT_USER, "Noah Kim", "Aisha Brooks", "Evan Cho", "Jordan Hale", "Chris Patel"],
       source: "local",
     },
     {
@@ -51,7 +51,7 @@ export function buildSeed(): { games: Game[]; extras: Record<string, GameExtras>
       starttime: at(3),
       maxplayers: 10,
       skilllevel: "intermediate",
-      players: ["Maya Chen", "Luis Ortega", "Priya Shah", "Noah Kim", "Aisha Brooks", "Evan Cho", "Sofia Reyes"],
+      players: [CURRENT_USER, "Luis Ortega", "Priya Shah", "Noah Kim", "Aisha Brooks", "Evan Cho", "Sofia Reyes"],
       source: "local",
     },
     {
@@ -61,7 +61,7 @@ export function buildSeed(): { games: Game[]; extras: Record<string, GameExtras>
       starttime: at(-26),
       maxplayers: 14,
       skilllevel: "all",
-      players: ["Maya Chen", "Sofia Reyes", "Jordan Hale", "Nina Volkov", "Diego Alvarez"],
+      players: [CURRENT_USER, "Sofia Reyes", "Jordan Hale", "Nina Volkov", "Diego Alvarez"],
       source: "local",
     },
   ]

@@ -4,7 +4,6 @@ import { EndorsePanel } from "../components/EndorsePanel"
 import { Avatar, Button } from "../components/ui"
 import { skillLabel, teamSize } from "../constants/sports"
 import { CURRENT_USER } from "../constants/profile"
-import { hostToken } from "../api/games"
 import { useApp } from "../state/AppState"
 import { formatWhen } from "../utils/format"
 import { spotsLeft } from "../utils/match"
@@ -30,7 +29,7 @@ export function GameDetailScreen() {
     )
   }
   const mine = game.players.includes(CURRENT_USER)
-  const isHost = game.source === "api" && hostToken(game.id) !== null
+  const isHost = game.source === "api" && game.host === CURRENT_USER
   const readyParty = app.party.members.filter((member) => member.ready).map((member) => member.name)
   const incoming = readyParty.filter((name) => !game.players.includes(name))
   const canBring = app.party.sports === game.sports && incoming.length > 0 && (game.source === "api" ? extra.phase === "upcoming" : extra.phase !== "completed") && spotsLeft(game) >= incoming.length
@@ -133,7 +132,7 @@ export function GameDetailScreen() {
           className="mt-3 flex gap-2"
           onSubmit={(event) => {
             event.preventDefault()
-            app.sendMessage(game.id, draft)
+            void app.sendMessage(game.id, draft)
             setDraft("")
           }}
         >

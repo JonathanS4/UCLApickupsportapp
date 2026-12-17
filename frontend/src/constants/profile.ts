@@ -1,4 +1,8 @@
-export const CURRENT_USER = "Maya Chen"
+// Set once at startup from the logged-in account (see main.tsx)
+export let CURRENT_USER = ""
+export function setCurrentUser(name: string) {
+  CURRENT_USER = name
+}
 export const FRIENDS = [
   "Luis Ortega",
   "Priya Shah",
@@ -10,7 +14,9 @@ export const FRIENDS = [
   "Chris Patel",
 ]
 export const PROFILE = {
-  name: CURRENT_USER,
+  get name() {
+    return CURRENT_USER
+  },
   position: "PG",
   overall: 86,
   sportLine: "Basketball · also queues soccer",

@@ -1,5 +1,7 @@
+import { logout } from "../api/auth"
 import { EndorsePanel } from "../components/EndorsePanel"
 import { PlayerCard } from "../components/PlayerCard"
+import { Button } from "../components/ui"
 import { PROFILE, CURRENT_USER } from "../constants/profile"
 import { useApp } from "../state/AppState"
 
@@ -43,6 +45,10 @@ export function ProfileScreen() {
           </ul>
         )}
       </section>
+
+      <Button tone="ghost" className="w-full" onClick={() => void logout()}>
+        Log out ({CURRENT_USER})
+      </Button>
     </div>
   )
 }

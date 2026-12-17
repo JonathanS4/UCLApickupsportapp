@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { ApiError, cancelGameApi, createGame, fetchGames, joinGameApi, leaveGameApi } from "../api/games"
+import { ApiError, cancelGameApi, createGame, fetchGames, fetchMessages, joinGameApi, leaveGameApi, sendMessageApi } from "../api/games"
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
 import { VENUES } from "../constants/venues"
 import { buildSeed, INITIAL_ROTATION } from "../data/seed"
 import type {
+  ChatMessage,
   Crowd,
   Endorsement,
   EndorsementLabel,
@@ -81,7 +82,7 @@ interface AppController {
   cancelGame: (id: string) => Promise<void>
   hostGame: (input: HostInput) => Promise<void>
   toggleEquipment: (gameId: string, itemId: string) => void
-  sendMessage: (gameId: string, text: string) => void
+  sendMessage: (gameId: string, text: string) => Promise<void>
   endorse: (player: string, label: EndorsementLabel, gameLocation: string) => void
   refresh: () => Promise<boolean>
   deckLabel: () => string
@@ -104,8 +105,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     skilllevel: "intermediate",
     members: [
       { name: CURRENT_USER, ready: true },
-      { name: "Luis Ortega", ready: true },
-      { name: "Priya Shah", ready: false },
+      // demo friends (skip one if it happens to be your own username)
+      ...[
+        { name: "Luis Ortega", ready: true },
+        { name: "Priya Shah", ready: false },
+      ].filter((member) => member.name !== CURRENT_USER),
     ],
   })
   const [queue, setQueue] = useState<QueueEntry[]>([])
@@ -376,11 +380,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setJoiningId(id)
       try {
         if (game.source === "api") {
-          let latest = game
-          for (const name of incoming) {
-            latest = { ...(await joinGameApi(id, name)), source: "api" }
-          }
+          // You can only join as yourself; friends join from their own accounts
+          const latest: Game = { ...(await joinGameApi(id)), source: "api" }
           setGames((prev) => prev.map((item) => (item.id === id ? latest : item)))
+          if (incoming.some((name) => name !== CURRENT_USER)) {
+            toast("You're in. Send your party the game so they can join from their accounts.")
+            setOpenGameId(id)
+            return
+          }
         } else {
           setGames((prev) =>
             prev.map((item) => (item.id === id ? { ...item, players: [...item.players, ...incoming] } : item)),
@@ -403,7 +410,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!game) return
       if (game.source === "api") {
         try {
-          const latest = { ...(await leaveGameApi(id, CURRENT_USER)), source: "api" as const }
+          const latest = { ...(await leaveGameApi(id)), source: "api" as const }
           setGames((prev) => prev.map((item) => (item.id === id ? latest : item)))
           toast("You left the game.")
         } catch (error) {
@@ -455,7 +462,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         starttime: input.starttime,
         maxplayers: gameCapacity(input.format),
         skilllevel: input.skilllevel,
-        host: CURRENT_USER,
       }
       setHosting(true)
       try {
@@ -474,6 +480,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
             },
           ],
         }
+        // Post the welcome note to the real chat too (if it fails, the game still works)
+        void sendMessageApi(game.id, "Hosted this run on BruinPlay.").catch(() => {})
         rememberGame(game, extra)
         toast("Game is live on the pickup API.")
         setHostOpen(false)
@@ -529,9 +537,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [toast],
   )
 
-  const sendMessage = useCallback((gameId: string, text: string) => {
+  // Replace a game's chat with the latest messages from the backend
+  const setMessages = useCallback((gameId: string, messages: ChatMessage[]) => {
+    setExtras((prev) => (prev[gameId] ? { ...prev, [gameId]: { ...prev[gameId], messages } } : prev))
+  }, [])
+
+  // While a backend game is open, load its chat and check for new messages every 5 seconds
+  useEffect(() => {
+    const game = openGameId ? live.current.games.find((item) => item.id === openGameId) : undefined
+    if (!game || game.source !== "api") return
+    const id = game.id
+    const load = () => {
+      if (document.visibilityState !== "visible") return
+      fetchMessages(id)
+        .then((messages) => setMessages(id, messages))
+        .catch(() => {}) // try again on the next tick
+    }
+    load()
+    const timer = window.setInterval(load, 5_000)
+    return () => window.clearInterval(timer)
+  }, [openGameId, setMessages])
+
+  const sendMessage = useCallback(async (gameId: string, text: string) => {
     const value = text.trim()
     if (!value) return
+    const game = live.current.games.find((item) => item.id === gameId)
+    if (game?.source === "api") {
+      try {
+        await sendMessageApi(gameId, value)
+        setMessages(gameId, await fetchMessages(gameId))
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Could not send")
+      }
+      return
+    }
     setExtras((prev) => {
       const extra = prev[gameId]
       if (!extra) return prev
@@ -546,7 +585,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
       }
     })
-  }, [])
+  }, [setMessages, toast])
 
   const endorse = useCallback(
     (player: string, label: EndorsementLabel, gameLocation: string) => {
