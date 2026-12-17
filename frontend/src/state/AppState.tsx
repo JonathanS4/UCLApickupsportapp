@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { ApiError, cancelGameApi, createGame, fetchGames, joinGameApi, leaveGameApi } from "../api/games"
+import { ApiError, cancelGameApi, createGame, fetchGames, joinGameApi, leaveGameApi, fetchMessages, sendMessageApi } from "../api/games"
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
 import { VENUES } from "../constants/venues"
@@ -81,7 +81,8 @@ interface AppController {
   cancelGame: (id: string) => Promise<void>
   hostGame: (input: HostInput) => Promise<void>
   toggleEquipment: (gameId: string, itemId: string) => void
-  sendMessage: (gameId: string, text: string) => void
+  sendMessage: (gameId: string, text: string) => Promise<boolean>
+  loadMessages: (gameId: string) => Promise<void>
   endorse: (player: string, label: EndorsementLabel, gameLocation: string) => void
   refresh: () => Promise<boolean>
   deckLabel: () => string
@@ -465,14 +466,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ...defaultExtras(game),
           format: input.format,
           venueId: venue.id,
-          messages: [
-            {
-              id: crypto.randomUUID(),
-              author: CURRENT_USER,
-              text: "Hosted this run on BruinPlay.",
-              at: new Date().toISOString(),
-            },
-          ],
+          messages: [],
         }
         rememberGame(game, extra)
         toast("Game is live on the pickup API.")
@@ -529,9 +523,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [toast],
   )
 
-  const sendMessage = useCallback((gameId: string, text: string) => {
+  const loadMessages = useCallback(async (gameId: string) => {
+    try {
+      const messages = await fetchMessages(gameId)
+      setExtras((prev) => (prev[gameId] ? { ...prev, [gameId]: { ...prev[gameId], messages } } : prev))
+    } catch {
+      // keep what's on screen; the next poll will retry
+    }
+  }, [])
+
+  const sendMessage = useCallback(async (gameId: string, text: string) => {
     const value = text.trim()
-    if (!value) return
+    if (!value) return false
+    if (live.current.games.find((item) => item.id === gameId)?.source === "api") {
+      try {
+        await sendMessageApi(gameId, CURRENT_USER, value)
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Could not send")
+        return false
+      }
+      await loadMessages(gameId)
+      return true
+    }
     setExtras((prev) => {
       const extra = prev[gameId]
       if (!extra) return prev
@@ -546,7 +559,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
       }
     })
-  }, [])
+    return true
+  }, [loadMessages, toast])
 
   const endorse = useCallback(
     (player: string, label: EndorsementLabel, gameLocation: string) => {
@@ -613,6 +627,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       hostGame,
       toggleEquipment,
       sendMessage,
+      loadMessages,
       endorse,
       refresh,
       deckLabel,
@@ -660,6 +675,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       hostGame,
       toggleEquipment,
       sendMessage,
+      loadMessages,
       endorse,
       refresh,
       deckLabel,

@@ -1,4 +1,4 @@
-import type { ApiGame, CreateGameBody } from "../types"
+import type { ApiGame, ChatMessage, CreateGameBody } from "../types"
 import { detailText } from "../utils/format"
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000"
 export class ApiError extends Error {
@@ -83,6 +83,21 @@ export async function leaveGameApi(id: string, playerName: string) {
   url.searchParams.set("playername", playerName)
   const response = await fetch(url, { method: "DELETE", signal: AbortSignal.timeout(4000) })
   return forDisplay((await read(response)) as ApiGame)
+}
+type ApiMessage = { id: number; author: string; text: string; sentat: string }
+const toMessage = (m: ApiMessage): ChatMessage => ({ id: String(m.id), author: m.author, text: m.text, at: m.sentat })
+export async function fetchMessages(id: string) {
+  const response = await fetch(`${API_URL}/games/${id}/messages`, { signal: AbortSignal.timeout(4000) })
+  return ((await read(response)) as ApiMessage[]).map(toMessage)
+}
+export async function sendMessageApi(id: string, author: string, text: string) {
+  const response = await fetch(`${API_URL}/games/${id}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ author, text }),
+    signal: AbortSignal.timeout(4000),
+  })
+  return toMessage((await read(response)) as ApiMessage)
 }
 export async function joinGameApi(id: string, playerName: string) {
   const url = new URL(`${API_URL}/games/${id}/join`)
