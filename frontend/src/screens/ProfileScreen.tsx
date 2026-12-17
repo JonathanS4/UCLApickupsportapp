@@ -1,6 +1,6 @@
 import { EndorsePanel } from "../components/EndorsePanel"
 import { PlayerCard } from "../components/PlayerCard"
-import { PROFILE, CURRENT_USER } from "../constants/profile"
+import { PROFILE, CURRENT_USER, saveName } from "../constants/profile"
 import { useApp } from "../state/AppState"
 
 export function ProfileScreen() {
@@ -11,6 +11,10 @@ export function ProfileScreen() {
     <div className="space-y-4 px-4 pb-6">
       <PlayerCard />
       <p className="text-center text-[11px] font-semibold uppercase tracking-[0.16em] text-[#1E1E1E]/45">{PROFILE.season} card</p>
+
+      <button className="w-full text-center text-xs font-semibold text-[#2774AE]" onClick={() => saveName(null)}>
+        Playing as {CURRENT_USER} · Change name
+      </button>
 
       <section>
         <h2 className="font-display text-3xl uppercase leading-none">Received</h2>
