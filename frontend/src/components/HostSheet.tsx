@@ -11,6 +11,8 @@ export function HostSheet() {
   const [skill, setSkill] = useState<SkillLevel>(skillFilter === "all" ? "intermediate" : skillFilter)
   const [venueId, setVenueId] = useState(venues.find((venue) => venue.sports.includes(sports))?.id ?? "wooden")
   const [when, setWhen] = useState(0)
+  const [custom, setCustom] = useState("")
+  const [duration, setDuration] = useState(90)
   const presets = useMemo(() => {
     const soon = new Date(Date.now() + 45 * 60 * 1000)
     // Backend only accepts times on a 15-minute mark (:00, :15, :30, :45) with no seconds
@@ -23,6 +25,13 @@ export function HostSheet() {
       afternoon,
     ]
   }, [])
+  const customDate = custom ? new Date(custom) : null
+  let timeError: string | null = null
+  if (when === -1) {
+    if (!customDate || Number.isNaN(customDate.getTime())) timeError = "Pick a date and time."
+    else if (customDate.getTime() <= Date.now()) timeError = "Pick a time in the future."
+    else if (customDate.getMinutes() % 15 !== 0) timeError = "Start on :00, :15, :30 or :45."
+  }
   function chooseSport(next: Sport) {
     setSports(next)
     const nextFormat: FormatId = next === "basketball" ? "5v5" : "7v7"
@@ -76,18 +85,42 @@ export function HostSheet() {
             <span className="sr-only">{formatWhen(preset.iso)}</span>
           </Chip>
         ))}
+        <Chip active={when === -1} onClick={() => setWhen(-1)}>
+          Pick a time
+        </Chip>
+      </div>
+      {when === -1 && (
+        <>
+          <input
+            type="datetime-local"
+            aria-label="Start time"
+            step={900}
+            value={custom}
+            onChange={(event) => setCustom(event.target.value)}
+            className="mt-2 w-full rounded-2xl bg-white px-3 py-3 text-sm outline-none ring-1 ring-black/10"
+          />
+          {timeError && <p className="mt-1 text-xs text-[#D92D20]">{timeError}</p>}
+        </>
+      )}
+      <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
+        {[60, 90, 120, 180].map((minutes) => (
+          <Chip key={minutes} active={duration === minutes} onClick={() => setDuration(minutes)}>
+            {minutes / 60} hr
+          </Chip>
+        ))}
       </div>
       <Button
         className="mt-4 w-full"
         tone="gold"
-        disabled={hosting}
+        disabled={hosting || timeError !== null}
         onClick={() =>
           void hostGame({
             sports,
             format,
             skilllevel: skill,
             venueId,
-            starttime: presets[when].iso,
+            starttime: when === -1 && customDate ? customDate.toISOString() : presets[when].iso,
+            duration,
           })
         }
       >

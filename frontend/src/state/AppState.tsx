@@ -458,6 +458,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         maxplayers: gameCapacity(input.format),
         skilllevel: input.skilllevel,
         host: CURRENT_USER,
+        duration: input.duration,
       }
       setHosting(true)
       try {
