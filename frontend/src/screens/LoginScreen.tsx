@@ -1,27 +1,73 @@
-import { useState, type FormEvent } from "react"
-import { login, signup } from "../api/auth"
+import { useEffect, useState, type FormEvent } from "react"
+import { login, resendCode, signup, UnverifiedError, verify } from "../api/auth"
 import { Button, cx } from "../components/ui"
 
 // Shown before the app when nobody is logged in
 export function LoginScreen({ onDone }: { onDone: (username: string) => void }) {
   const [mode, setMode] = useState<"login" | "signup">("login")
   const [username, setUsername] = useState("")
+  const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  // After signing up (or logging in before verifying) we ask for the code we emailed
+  const [verifying, setVerifying] = useState(false)
+  const [code, setCode] = useState("")
+  const [cooldown, setCooldown] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const timer = window.setTimeout(() => setCooldown(cooldown - 1), 1000)
+    return () => window.clearTimeout(timer)
+  }, [cooldown])
+
+  function askForCode(address: string) {
+    setEmail(address)
+    setCode("")
+    setVerifying(true)
+    setCooldown(60)
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     setError(null)
     setBusy(true)
     try {
-      const name = mode === "login" ? await login(username, password) : await signup(username, password)
-      onDone(name)
+      if (mode === "login") {
+        onDone(await login(username, password))
+      } else {
+        await signup(username, email, password)
+        askForCode(email)
+      }
+    } catch (err) {
+      if (err instanceof UnverifiedError) {
+        askForCode(err.email)
+        void resendCode(err.email)
+      } else {
+        setError(err instanceof Error ? err.message : "Something went wrong")
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitCode(event: FormEvent) {
+    event.preventDefault()
+    setError(null)
+    setBusy(true)
+    try {
+      onDone(await verify(email, code.trim()))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong")
     } finally {
       setBusy(false)
     }
+  }
+
+  async function sendAgain() {
+    setError(null)
+    setCooldown(60)
+    await resendCode(email)
   }
 
   const field =
@@ -36,6 +82,44 @@ export function LoginScreen({ onDone }: { onDone: (username: string) => void }) 
             Pickup basketball & soccer at UCLA
           </p>
 
+          {verifying ? (
+            <form className="mt-8 space-y-3" onSubmit={(event) => void submitCode(event)}>
+              <p className="text-sm text-[#1E1E1E]/75">
+                We emailed a 6-digit code to <span className="font-semibold">{email}</span>. It expires in 15 minutes.
+              </p>
+              <label className="block text-xs font-semibold text-[#1E1E1E]/70">
+                Code
+                <input
+                  className={cx(field, "text-center text-lg tracking-[0.4em]")}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  required
+                />
+              </label>
+              {error && <p className="rounded-2xl bg-[#FDECEC] px-4 py-2 text-sm text-[#B42318]">{error}</p>}
+              <Button type="submit" tone="gold" className="w-full" disabled={busy || code.length !== 6}>
+                {busy ? "One sec…" : "Verify"}
+              </Button>
+              <div className="flex justify-between text-xs font-semibold text-[#2774AE]">
+                <button type="button" disabled={cooldown > 0} onClick={() => void sendAgain()} className="disabled:opacity-40">
+                  {cooldown > 0 ? `Send a new code (${cooldown}s)` : "Send a new code"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVerifying(false)
+                    setError(null)
+                  }}
+                >
+                  Back
+                </button>
+              </div>
+            </form>
+          ) : (
+          <>
           <div className="mt-8 grid grid-cols-2 rounded-full bg-white p-1 ring-1 ring-black/10">
             {(["login", "signup"] as const).map((option) => (
               <button
@@ -67,6 +151,20 @@ export function LoginScreen({ onDone }: { onDone: (username: string) => void }) 
                 required
               />
             </label>
+            {mode === "signup" && (
+              <label className="block text-xs font-semibold text-[#1E1E1E]/70">
+                UCLA email
+                <input
+                  className={field}
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  autoComplete="email"
+                  placeholder="you@g.ucla.edu"
+                  required
+                />
+              </label>
+            )}
             <label className="block text-xs font-semibold text-[#1E1E1E]/70">
               Password
               <input
@@ -84,6 +182,8 @@ export function LoginScreen({ onDone }: { onDone: (username: string) => void }) 
               {busy ? "One sec…" : mode === "login" ? "Log in" : "Create account"}
             </Button>
           </form>
+          </>
+          )}
         </div>
       </div>
     </div>
