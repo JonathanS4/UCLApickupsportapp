@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import String, Integer, DateTime, ForeignKey, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, String, Integer, DateTime, ForeignKey, UniqueConstraint, Uuid, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 
@@ -51,6 +51,16 @@ class userRow(Base):
     # lowercase copy so "Jonathan" and "jonathan" count as the same name
     usernamekey: Mapped[str]=mapped_column(String(30), unique=True, index=True)
     passwordhash: Mapped[str]=mapped_column(String(200))
+    # UCLA email. Accounts made before emails existed have none and count as verified.
+    email: Mapped[str | None]=mapped_column(String(120), nullable=True)
+    # lowercase, with any +tag removed, so alan+2@g.ucla.edu is the same person as alan@g.ucla.edu
+    emailkey: Mapped[str | None]=mapped_column(String(120), unique=True, index=True, nullable=True)
+    emailverified: Mapped[bool]=mapped_column(Boolean, default=True, server_default=true())
+    # the 6-digit code we emailed (only its hash is stored), when it expires, and how many guesses were used
+    codehash: Mapped[str | None]=mapped_column(String(64), nullable=True)
+    codeexpires: Mapped[datetime | None]=mapped_column(DateTime(timezone=True), nullable=True)
+    codesentat: Mapped[datetime | None]=mapped_column(DateTime(timezone=True), nullable=True)
+    codetries: Mapped[int]=mapped_column(Integer, default=0, server_default="0")
     createdat: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     sessions: Mapped[list["sessionRow"]]=relationship(back_populates="user", cascade="all, delete-orphan")

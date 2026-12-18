@@ -50,9 +50,9 @@ pytest
 
 Most actions need you to be logged in.
 
-1. Sign up or log in with `POST /auth/signup` or `POST /auth/login`, sending `{"username": "...", "password": "..."}`.
-2. The response includes a `token`.
-3. Send it on every request that needs a login:
+1. Sign up with `POST /auth/signup`, sending `{"username": "...", "email": "...", "password": "..."}`. The email must be a UCLA address (`@ucla.edu` or `@g.ucla.edu`).
+2. We email a 6-digit code. Send it to `POST /auth/verify` with `{"email": "...", "code": "..."}`. The response includes a `token`. (Next time, `POST /auth/login` with just the username and password gives you a token.)
+3. Send the token on every request that needs a login:
    ```
    Authorization: Bearer <token>
    ```
@@ -62,9 +62,13 @@ So there's no `playername`, `host` or `author` to send.
 
 - Usernames: 3–30 characters (letters, numbers, spaces, `.` `_` `-`). Capitals don't matter for uniqueness or logging in, so "Jonathan" and "jonathan" are the same account.
 - Passwords: at least 8 characters. Stored only as a scrypt hash, never in plain text.
+- Emails: one account per email (`+tags` don't count as a different email). Codes last 15 minutes, allow 5 wrong guesses, and a new one can be requested once a minute with `POST /auth/resend`. You can't log in until you've verified.
+- Accounts made before emails existed have no email and still work.
 - A login lasts 30 days. Logging out ends that device's login only.
 
-To try logged-in endpoints in the interactive docs: run `/auth/signup` or `/auth/login`, copy the `token`, then paste `Bearer <token>` into the endpoint's `authorization` field.
+**Email in development:** if `SMTP_HOST` isn't set, no email is sent. The code is printed in the backend terminal instead (look for `Verification code for ...`). To send real emails, copy `backend/.env.example` to `backend/.env` and fill in the `SMTP_` lines.
+
+To try logged-in endpoints in the interactive docs: run `/auth/verify` or `/auth/login`, copy the `token`, then paste `Bearer <token>` into the endpoint's `authorization` field.
 
 ## Endpoints
 
@@ -74,7 +78,9 @@ To try logged-in endpoints in the interactive docs: run `/auth/signup` or `/auth
 
 | Method | Path | What it does |
 |--------|------|--------------|
-| POST | `/auth/signup` | Create an account, returns `{username, token}` |
+| POST | `/auth/signup` | Start an account and email a code. Returns `{username, email, needsverification}` |
+| POST | `/auth/verify` | Swap the emailed code for a login, returns `{username, token}` |
+| POST | `/auth/resend` | Email a new code (once a minute) |
 | POST | `/auth/login` | Log in, returns `{username, token}` |
 | GET | `/auth/me` 🔒 | Who am I? Returns `{username}` |
 | POST | `/auth/logout` 🔒 | End this device's login |

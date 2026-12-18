@@ -5,24 +5,65 @@
 # 2. The browser sends it back on every request in a header:  Authorization: Bearer <token>
 # 3. currentuser() looks the token up and returns the user, or a 401 if it's missing/wrong.
 # Passwords and tokens are only ever stored as hashes, so a leaked database doesn't leak them.
+#
+# Signing up needs a UCLA email: signup emails a 6-digit code, and /auth/verify swaps the code for the
+# token. Nobody gets a token (or can log in) before verifying.
 
 import hashlib
+import os
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import getdb
+from app.mailer import sendverification
 from app.models import sessionRow, userRow
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 SESSIONDAYS = 30  # how long a login lasts
 USERNAMEPATTERN = re.compile(r"^[A-Za-z0-9 ._-]{3,30}$")
+ALLOWEDDOMAINS = [d.strip().lower() for d in os.getenv("ALLOWED_EMAIL_DOMAINS", "ucla.edu,g.ucla.edu").split(",") if d.strip()]
+EMAILPATTERN = re.compile(r"^[a-z0-9._%+-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$")
+CODEMINUTES = 15  # how long an emailed code works
+MAXCODETRIES = 5  # wrong guesses allowed before the code is dead
+RESENDSECONDS = 60  # minimum time between emails to the same address
+
+
+# ---------- emails and codes ----------
+
+def cleanemail(raw: str) -> tuple[str, str]:
+    """Returns (email, emailkey), or a 422 if it isn't a UCLA address."""
+    email = raw.strip().lower()
+    match = EMAILPATTERN.match(email)
+    if not match or match.group(1) not in ALLOWEDDOMAINS:
+        raise HTTPException(status_code=422, detail="Use your UCLA email (ending in @ucla.edu or @g.ucla.edu)")
+    local, domain = email.split("@")
+    return email, f"{local.split('+')[0]}@{domain}"
+
+
+def aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def hashcode(code: str) -> str:
+    return hashlib.sha256(code.encode()).hexdigest()
+
+
+def issuecode(user: userRow) -> str:
+    code = f"{secrets.randbelow(10**6):06d}"
+    now = datetime.now(timezone.utc)
+    user.codehash = hashcode(code)
+    user.codesentat = now
+    user.codeexpires = now + timedelta(minutes=CODEMINUTES)
+    user.codetries = 0
+    return code
 
 
 # ---------- passwords ----------
@@ -85,29 +126,108 @@ class credentials(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class signupbody(credentials):
+    email: str = Field(min_length=3, max_length=120)
+
+
+class verifybody(BaseModel):
+    email: str = Field(min_length=3, max_length=120)
+    code: str = Field(min_length=1, max_length=10)
+
+
+class resendbody(BaseModel):
+    email: str = Field(min_length=3, max_length=120)
+
+
 class loggedin(BaseModel):
     username: str
     token: str
+
+
+class codesent(BaseModel):
+    username: str
+    email: str
+    needsverification: bool = True
 
 
 class me(BaseModel):
     username: str
 
 
-@router.post("/signup", response_model=loggedin, status_code=201)
-def signup(body: credentials, db: Session = Depends(getdb)):
+@router.post("/signup", response_model=codesent, status_code=201)
+def signup(body: signupbody, db: Session = Depends(getdb)):
     username = body.username.strip()
     if not USERNAMEPATTERN.match(username):
         raise HTTPException(status_code=422, detail="Username must be 3-30 characters: letters, numbers, spaces, . _ -")
     if len(body.password) < 8:
         raise HTTPException(status_code=422, detail="Password must be at least 8 characters")
-    key = username.lower()
-    if db.scalar(select(userRow).where(userRow.usernamekey == key)) is not None:
-        raise HTTPException(status_code=409, detail="That username is taken")
-    user = userRow(username=username, usernamekey=key, passwordhash=hashpassword(body.password))
+    email, emailkey = cleanemail(body.email)
+    usernamekey = username.lower()
+    clashes = db.scalars(select(userRow).where(or_(userRow.usernamekey == usernamekey, userRow.emailkey == emailkey))).all()
+    for other in clashes:
+        if other.emailverified:
+            if other.usernamekey == usernamekey:
+                raise HTTPException(status_code=409, detail="That username is taken")
+            raise HTTPException(status_code=409, detail="There's already an account with that email")
+    # Anything left is a signup nobody finished. It never had a login, so it's safe to replace,
+    # but not too fast: otherwise this endpoint could be used to spam someone's inbox.
+    now = datetime.now(timezone.utc)
+    for other in clashes:
+        if other.emailkey == emailkey and other.codesentat and now - aware(other.codesentat) < timedelta(seconds=RESENDSECONDS):
+            raise HTTPException(status_code=429, detail="We just emailed that address. Wait a minute, then try again")
+    for other in clashes:
+        db.delete(other)
+    db.flush()
+    user = userRow(username=username, usernamekey=usernamekey, passwordhash=hashpassword(body.password),
+                   email=email, emailkey=emailkey, emailverified=False)
+    code = issuecode(user)
     db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="That username or email was just taken")
+    try:
+        sendverification(email, code)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Couldn't send the email. Try again in a minute")
+    return codesent(username=user.username, email=email)
+
+
+@router.post("/verify", response_model=loggedin)
+def verify(body: verifybody, db: Session = Depends(getdb)):
+    _, emailkey = cleanemail(body.email)
+    bad = HTTPException(status_code=400, detail="That code is wrong or expired. Ask for a new one")
+    user = db.scalar(select(userRow).where(userRow.emailkey == emailkey))
+    if user is None or user.emailverified or user.codehash is None or user.codeexpires is None:
+        raise bad
+    if datetime.now(timezone.utc) > aware(user.codeexpires) or user.codetries >= MAXCODETRIES:
+        raise bad
+    user.codetries += 1
+    if not secrets.compare_digest(hashcode(body.code.strip()), user.codehash):
+        db.commit()
+        raise bad
+    user.emailverified = True
+    user.codehash = user.codeexpires = None
     db.commit()
     return loggedin(username=user.username, token=startsession(db, user))
+
+
+@router.post("/resend", status_code=204)
+def resend(body: resendbody, db: Session = Depends(getdb)):
+    _, emailkey = cleanemail(body.email)
+    user = db.scalar(select(userRow).where(userRow.emailkey == emailkey))
+    # Always answers the same way, so this can't be used to find out who has an account
+    if user is None or user.emailverified:
+        return
+    if user.codesentat and datetime.now(timezone.utc) - aware(user.codesentat) < timedelta(seconds=RESENDSECONDS):
+        return
+    code = issuecode(user)
+    db.commit()
+    try:
+        sendverification(user.email, code)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Couldn't send the email. Try again in a minute")
 
 
 @router.post("/login", response_model=loggedin)
@@ -116,6 +236,9 @@ def login(body: credentials, db: Session = Depends(getdb)):
     # Same message either way, so nobody can find out which usernames exist
     if user is None or not checkpassword(body.password, user.passwordhash):
         raise HTTPException(status_code=401, detail="Wrong username or password")
+    if not user.emailverified:
+        # They proved the password, so it's fine to say which email to check
+        raise HTTPException(status_code=403, detail={"message": "Verify your email first", "email": user.email})
     return loggedin(username=user.username, token=startsession(db, user))
 
 

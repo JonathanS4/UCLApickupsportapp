@@ -16,7 +16,7 @@ def session_maker():
     Base.metadata.drop_all(bind=engine)
 
 @pytest.fixture
-def client(session_maker):
+def client(session_maker, monkeypatch):
     def test_getdb():
         db=session_maker()
         try:
@@ -24,5 +24,10 @@ def client(session_maker):
         finally:
             db.close()
     app.dependency_overrides[getdb]=test_getdb
-    yield TestClient(app)
+    # No real emails in tests: codes that would be emailed are collected as (address, code)
+    codes=[]
+    monkeypatch.setattr("app.auth.sendverification", lambda to, code: codes.append((to, code)))
+    c=TestClient(app)
+    c.codes=codes
+    yield c
     app.dependency_overrides.clear()

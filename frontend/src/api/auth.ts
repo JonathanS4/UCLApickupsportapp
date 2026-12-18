@@ -26,6 +26,15 @@ export function authHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
+// Thrown when the password was right but the email hasn't been verified yet
+export class UnverifiedError extends Error {
+  email: string
+  constructor(email: string) {
+    super("Verify your email first")
+    this.email = email
+  }
+}
+
 async function send(path: string, body: unknown) {
   const response = await fetch(`${API_URL}${path}`, {
     method: "POST",
@@ -34,13 +43,28 @@ async function send(path: string, body: unknown) {
     signal: AbortSignal.timeout(6000),
   })
   const data = (await response.json().catch(() => ({}))) as { detail?: unknown; username?: string; token?: string }
+  if (response.status === 403 && data.detail && typeof data.detail === "object" && "email" in data.detail) {
+    throw new UnverifiedError(String((data.detail as { email: unknown }).email))
+  }
   if (!response.ok) throw new Error(detailText(data.detail ?? response.statusText))
-  saveToken(data.token ?? null)
+  if (data.token) saveToken(data.token)
   return data.username ?? ""
 }
 
-export const signup = (username: string, password: string) => send("/auth/signup", { username, password })
+// Signing up emails a code. Nobody is logged in until verify() succeeds.
+export async function signup(username: string, email: string, password: string) {
+  await send("/auth/signup", { username, email, password })
+}
+export const verify = (email: string, code: string) => send("/auth/verify", { email, code })
 export const login = (username: string, password: string) => send("/auth/login", { username, password })
+export async function resendCode(email: string) {
+  await fetch(`${API_URL}/auth/resend`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+    signal: AbortSignal.timeout(6000),
+  }).catch(() => {})
+}
 
 // Who is logged in? null = nobody (or the saved login expired)
 export async function whoAmI(): Promise<string | null> {

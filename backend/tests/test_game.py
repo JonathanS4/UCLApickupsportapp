@@ -9,6 +9,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from app.models import gameRow, playerRow
+from helpers import register
 
 pacific = ZoneInfo("America/Los_Angeles")
 
@@ -27,8 +28,8 @@ def auth(client, name):
     if not hasattr(client, "tokens"):
         client.tokens = {}
     if name not in client.tokens:
-        r = client.post("/auth/signup", json={"username": name, "password": "password123"})
-        assert r.status_code == 201, r.text
+        r = register(client, name)
+        assert r.status_code == 200, r.text
         client.tokens[name] = r.json()["token"]
     return {"Authorization": f"Bearer {client.tokens[name]}"}
 
