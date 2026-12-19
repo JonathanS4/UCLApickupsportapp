@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import Base, engine, getdb
-from app.models import gameRow, playerRow, messageRow, userRow, equipmentRow, endorsementRow
+from app.models import gameRow, playerRow, messageRow, userRow, equipmentRow, endorsementRow, crowdreportRow
 from app.auth import router as authrouter, currentuser
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator, model_validator, computed_field, ValidationError
@@ -545,9 +545,62 @@ def editprofile(changes: updateprofile, user: userRow=Depends(currentuser), db: 
     db.commit()
     return buildprofile(db, user)
 
-@app.get("/locations",response_model=list[Location])
-def listoflocations():
-    return LOCATIONS
+# ---------- crowd reports: "how busy is it right now?" ----------
+
+CROWDWINDOW=timedelta(hours=2)      # reports older than this don't count anymore
+CHANGEWINDOW=timedelta(minutes=10)  # reporting the same place again this soon updates your last report
+
+class locationstatus(Location):
+    crowd: str | None=None          # "open", "moderate", "full", or None if nobody reported recently
+    reportedby: str | None=None
+    reportedat: datetime | None=None
+
+class sendreport(BaseModel):
+    crowd: Literal["open", "moderate", "full"]
+
+def findlocation(locationid: str) -> Location:
+    for l in LOCATIONS:
+        if l.id==locationid.strip().lower():
+            return l
+    raise HTTPException(status_code=404, detail=f"Unknown location '{locationid}'")
+
+def withcrowd(db: Session, loc: Location) -> locationstatus:
+    since=datetime.now(timezone.utc)-CROWDWINDOW
+    latest=db.scalar(select(crowdreportRow)
+                     .where(crowdreportRow.location==loc.id, crowdreportRow.reportedat>=since)
+                     .order_by(crowdreportRow.reportedat.desc(), crowdreportRow.id.desc())
+                     .limit(1))
+    status=locationstatus(**loc.model_dump())
+    if latest is not None:
+        status.crowd=latest.crowd
+        status.reportedby=latest.reporter
+        status.reportedat=timeToPacific(latest.reportedat)
+    return status
+
+@app.get("/locations",response_model=list[locationstatus])
+def listoflocations(db: Session=Depends(getdb)):
+    results=[]
+    for loc in LOCATIONS:
+        results.append(withcrowd(db, loc))
+    return results
+
+@app.post("/locations/{locationid}/reports", response_model=locationstatus, status_code=201)
+def reportcrowd(locationid: str, body: sendreport, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
+    loc=findlocation(locationid)
+    now=datetime.now(timezone.utc)
+    mine=db.scalar(select(crowdreportRow)
+                   .where(crowdreportRow.location==loc.id, crowdreportRow.reporter==user.username,
+                          crowdreportRow.reportedat>=now-CHANGEWINDOW)
+                   .order_by(crowdreportRow.reportedat.desc())
+                   .limit(1))
+    if mine is not None:
+        # changed your mind a few minutes later: update instead of piling up reports
+        mine.crowd=body.crowd
+        mine.reportedat=now
+    else:
+        db.add(crowdreportRow(location=loc.id, crowd=body.crowd, reporter=user.username, reportedat=now))
+    db.commit()
+    return withcrowd(db, loc)
 
 @app.get("/sports")
 def sportsallowed():

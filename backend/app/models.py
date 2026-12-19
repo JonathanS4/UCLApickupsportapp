@@ -111,3 +111,15 @@ class sessionRow(Base):
     createdat: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     user: Mapped[userRow]=relationship(back_populates="sessions")
+
+
+# "How busy is it right now?" — a quick report from a student at the courts/field
+class crowdreportRow(Base):
+    __tablename__="crowd_reports"
+
+    id: Mapped[int]=mapped_column(Integer, primary_key=True, autoincrement=True)
+    location: Mapped[str]=mapped_column(String(20), index=True)   # location id, e.g. "wooden"
+    crowd: Mapped[str]=mapped_column(String(10))                  # "open", "moderate" or "full"
+    reporter: Mapped[str]=mapped_column(String(50))
+    reportedat: Mapped[datetime]=mapped_column(DateTime(timezone=True), index=True, default=lambda: datetime.now(timezone.utc))
+

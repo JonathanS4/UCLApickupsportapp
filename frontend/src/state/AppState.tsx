@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { fetchLocations, reportCrowdApi, type ApiLocation } from "../api/locations"
 import { fetchEndorsements, fetchProfile, sendEndorsementApi, updateMyProfile } from "../api/players"
 import { ApiError, cancelGameApi, claimEquipmentApi, createGame, fetchGames, fetchMessages, joinGameApi, leaveGameApi, releaseEquipmentApi, sendMessageApi } from "../api/games"
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
-import { VENUES } from "../constants/venues"
+import { CROWD, VENUES } from "../constants/venues"
 import { buildSeed, INITIAL_ROTATION } from "../data/seed"
 import type {
   ChatMessage,
@@ -24,7 +25,7 @@ import type {
   Toast,
   Venue,
 } from "../types"
-import { defaultExtras, equipmentFrom, phaseFromStatus } from "../utils/format"
+import { defaultExtras, equipmentFrom, phaseFromStatus, timeAgo } from "../utils/format"
 
 interface Snapshot {
   games: Game[]
@@ -33,6 +34,7 @@ interface Snapshot {
   rotation: Record<string, Rotation>
   venues: Venue[]
   queue: QueueEntry[]
+  apiOnline: boolean | null
 }
 
 interface AppController {
@@ -136,8 +138,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [hosting, setHosting] = useState(false)
   const [toasts, setToasts] = useState<Toast[]>([])
 
-  const live = useRef<Snapshot>({ games, extras, party, rotation, venues, queue })
-  live.current = { games, extras, party, rotation, venues, queue }
+  const live = useRef<Snapshot>({ games, extras, party, rotation, venues, queue, apiOnline })
+  live.current = { games, extras, party, rotation, venues, queue, apiOnline }
 
   const toast = useCallback((text: string) => {
     const id = crypto.randomUUID()
@@ -147,10 +149,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, 2800)
   }, [])
 
+  // Put the backend's crowd reports onto the map's venues
+  const applyLocations = useCallback((locations: ApiLocation[]) => {
+    setVenues((prev) =>
+      prev.map((venue) => {
+        const loc = locations.find((item) => item.id === venue.id)
+        if (!loc) return venue
+        const crowd = loc.crowd ?? "unknown"
+        const lastReport =
+          loc.crowd && loc.reportedby && loc.reportedat
+            ? `${loc.reportedby} · ${timeAgo(loc.reportedat)} · ${CROWD[loc.crowd].label}`
+            : null
+        return { ...venue, crowd, lastReport }
+      }),
+    )
+  }, [])
+
   const refresh = useCallback(async () => {
     try {
-      const remote = await fetchGames(CURRENT_USER)
+      const [remote, locations] = await Promise.all([fetchGames(CURRENT_USER), fetchLocations()])
       setApiOnline(true)
+      applyLocations(locations)
       setGames((prev) => {
         const local = prev.filter((game) => game.source === "local" && !seedIds.has(game.id))
         return [...remote.map((game) => ({ ...game, source: "api" as const })), ...local]
@@ -171,7 +190,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setApiOnline(false)
       return false
     }
-  }, [])
+  }, [applyLocations])
 
   useEffect(() => {
     void refresh()
@@ -201,6 +220,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const reportCrowd = useCallback(
     (venueId: string, crowd: Crowd, label: string) => {
+      if (crowd === "unknown") return
+      if (live.current.apiOnline) {
+        // Save it so every student sees it
+        reportCrowdApi(venueId, crowd)
+          .then((loc) => {
+            applyLocations([loc])
+            toast(`${label} posted for this venue.`)
+          })
+          .catch((error: unknown) => toast(error instanceof Error ? error.message : "Could not post"))
+        return
+      }
       setVenues((prev) =>
         prev.map((venue) =>
           venue.id === venueId ? { ...venue, crowd, lastReport: `${CURRENT_USER} · just now · ${label}` } : venue,
@@ -208,7 +238,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       )
       toast(`${label} posted for this venue.`)
     },
-    [toast],
+    [applyLocations, toast],
   )
 
   const toggleReady = useCallback((name: string) => {

@@ -4,7 +4,7 @@ export type SkillLevel = "beginner" | "intermediate" | "advanced" | "all"
 
 export type FormatId = "3v3" | "5v5" | "7v7" | "11v11"
 
-export type Crowd = "open" | "moderate" | "full"
+export type Crowd = "open" | "moderate" | "full" | "unknown" // unknown = no recent report
 
 export type TabId = "explore" | "lobby" | "games" | "profile"
 

@@ -153,7 +153,8 @@ Both return the updated game.
 
 | Method | Path | What it does |
 |--------|------|--------------|
-| GET | `/locations` | Valid locations and their sports |
+| GET | `/locations` | Valid locations, their sports, and the latest crowd report (`crowd`, `reportedby`, `reportedat`) |
+| POST | `/locations/{locationid}/reports` 🔒 | Report how busy it is right now: `{"crowd": "open" / "moderate" / "full"}` |
 | GET | `/sports` | Sports and their max player limits |
 
 ## Game rules
@@ -169,6 +170,7 @@ Both return the updated game.
 - You can't join a game once it has started.
 - Chat messages: 1–500 characters, from players in the game only.
 - Endorsements: only after the game ends, only between players who were in it, never yourself, each label once per teammate per game, and **one Match MVP vote per player per game**.
+- Crowd reports: a place shows its newest report from the **last 2 hours**; with none, `crowd` is `null` ("no recent reports"). Reporting the same place again within 10 minutes updates your report instead of adding a new one.
 - Player cards only count **finished** games. Positions: `PG SG SF PF C` (basketball), `GK DEF MID FWD` (soccer). Class year: 2020–2035.
 
 ### Listing
@@ -213,7 +215,7 @@ Every game includes `id`, `sports`, `format`, `location`, `locationname`, `start
 | **400** | Already joined, not in the game, game already started, host trying to leave, blank message, claiming after the game ended, endorsing before the game ends / yourself / someone who didn't play |
 | **401** | Not logged in, login expired, or wrong username/password |
 | **403** | Only the host can edit/cancel; only players can chat or claim equipment; you can't un-claim someone else's item; only players in a game can endorse |
-| **404** | Game not found; that sport doesn't have that equipment item; no player with that name |
+| **404** | Game not found; that sport doesn't have that equipment item; no player with that name; unknown location |
 | **409** | Game is full; max players below current player count; username taken; someone else is already bringing that item; endorsement already sent or MVP vote already used |
 | **422** | Invalid input (the reason is in `detail`) |
 

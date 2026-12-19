@@ -3,6 +3,7 @@ export const CROWD: Record<Crowd, { label: string; dot: string; meter: number }>
   open: { label: "Open / Low Crowd", dot: "#1F9D55", meter: 28 },
   moderate: { label: "Moderate / Half Courts Busy", dot: "#C89600", meter: 62 },
   full: { label: "Full / Heavy Rotation", dot: "#D92D20", meter: 94 },
+  unknown: { label: "No recent reports", dot: "#9CA3AF", meter: 0 },
 }
 export const VENUES: Venue[] = [
   {
@@ -15,7 +16,7 @@ export const VENUES: Venue[] = [
     crowd: "moderate",
     x: 58,
     y: 48,
-    blurb: "Indoor runs. Half the courts already have a live 5v5.",
+    blurb: "Indoor courts on central campus.",
     lastReport: null,
   },
   {
@@ -28,7 +29,7 @@ export const VENUES: Venue[] = [
     crowd: "open",
     x: 26,
     y: 42,
-    blurb: "Grass pitch is open. A casual 7v7 is one player short.",
+    blurb: "Grass pitch on west campus.",
     lastReport: null,
   },
   {
@@ -41,7 +42,7 @@ export const VENUES: Venue[] = [
     crowd: "open",
     x: 40,
     y: 20,
-    blurb: "Rec fields and outdoor hoops. Quiet this hour.",
+    blurb: "Rec fields and outdoor hoops up the hill.",
     lastReport: null,
   },
   {
@@ -54,7 +55,7 @@ export const VENUES: Venue[] = [
     crowd: "full",
     x: 72,
     y: 70,
-    blurb: "Heavy rotation. King of the court is three teams deep.",
+    blurb: "Outdoor courts by Rieber and De Neve.",
     lastReport: null,
   },
   {
@@ -67,7 +68,7 @@ export const VENUES: Venue[] = [
     crowd: "moderate",
     x: 78,
     y: 30,
-    blurb: "Off-campus park. One half is in a pickup game.",
+    blurb: "Off-campus park in Westwood with a pitch and hoops.",
     lastReport: null,
   },
 ]

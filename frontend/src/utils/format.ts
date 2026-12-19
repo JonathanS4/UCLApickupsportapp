@@ -81,3 +81,11 @@ export function detailText(detail: unknown) {
   }
   return "Request failed"
 }
+
+// "just now", "12 min ago", "1 hr ago"
+export function timeAgo(iso: string) {
+  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
+  if (minutes < 1) return "just now"
+  if (minutes < 60) return `${minutes} min ago`
+  return `${Math.round(minutes / 60)} hr ago`
+}

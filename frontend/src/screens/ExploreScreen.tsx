@@ -58,7 +58,7 @@ function CampusMap({ venues, selectedId, onSelect }: { venues: Venue[]; selected
         {(Object.keys(CROWD) as Crowd[]).map((key) => (
           <span key={key} className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-1 text-[10px] font-semibold">
             <span className="h-2 w-2 rounded-full" style={{ background: CROWD[key].dot }} />
-            {key === "open" ? "Open" : key === "moderate" ? "Busy" : "Full"}
+            {key === "open" ? "Open" : key === "moderate" ? "Busy" : key === "full" ? "Full" : "No reports"}
           </span>
         ))}
       </div>
@@ -134,7 +134,7 @@ function CrowdCard({ venue, onReport }: { venue: Venue; onReport: (crowd: Crowd,
           <div className="h-full rounded-full" style={{ width: `${meta.meter}%`, background: meta.dot }} />
         </div>
       </div>
-      <p className="mt-3 text-xs text-[#1E1E1E]/55">{venue.lastReport ?? "No student report in the last hour."}</p>
+      <p className="mt-3 text-xs text-[#1E1E1E]/55">{venue.lastReport ?? "No student report in the last 2 hours. Be the first!"}</p>
       <div className="mt-3 grid gap-2">
         {reports.map((report) => (
           <button
@@ -157,7 +157,7 @@ function StatusPill({ crowd }: { crowd: Crowd }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F4F6F8] px-2 py-1 text-[10px] font-bold uppercase tracking-wide">
       <span className="h-2 w-2 rounded-full" style={{ background: CROWD[crowd].dot }} />
-      {crowd === "open" ? "Open" : crowd === "moderate" ? "Busy" : "Full"}
+      {crowd === "open" ? "Open" : crowd === "moderate" ? "Busy" : crowd === "full" ? "Full" : "No reports"}
     </span>
   )
 }
