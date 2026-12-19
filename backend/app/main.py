@@ -1,3 +1,4 @@
+import os
 from fastapi import FastAPI, HTTPException, Depends
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -15,8 +16,17 @@ from zoneinfo import ZoneInfo
 app=FastAPI(title="UCLA Pickup Sports API")
 app.include_router(authrouter)  # /auth/signup, /auth/login, /auth/me, /auth/logout
 
+# Which websites are allowed to call this API from a browser. Locally that's the Vite dev server.
+# When deployed, set CORS_ORIGINS to the frontend's address, e.g. https://bruinplay.vercel.app
+# (comma separated for more than one, no trailing slash needed).
+def alloworigins() -> list[str]:
+    raw=os.getenv("CORS_ORIGINS")
+    if raw:
+        return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    return ["http://localhost:5173","http://127.0.0.1:5173","http://localhost:3000"]
+
 app.add_middleware(CORSMiddleware,
-                   allow_origins=["http://localhost:5173","http://127.0.0.1:5173","http://localhost:3000"],
+                   allow_origins=alloworigins(),
                    allow_methods=['*'],
                    allow_headers=['*'],)
 

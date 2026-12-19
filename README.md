@@ -37,6 +37,19 @@ npm run dev
 Open http://localhost:3000. You'll see the login screen first; create an account to get in.
 The frontend talks to http://127.0.0.1:8000 by default; set `VITE_API_URL` to change that.
 
+### Settings (environment variables)
+
+Everything has a working default for local development. Put overrides in `backend/.env` (see `backend/.env.example`), or in your host's settings page when deployed.
+
+| Variable | What it does |
+|----------|--------------|
+| `DATABASE_URL` | Database to use. Defaults to a local `pickup.db` file; use a `postgresql://...` URL in production |
+| `CORS_ORIGINS` | Website(s) allowed to call the API, e.g. `https://bruinplay.vercel.app`. Required once the frontend is deployed |
+| `ALLOWED_EMAIL_DOMAINS` | Who can sign up. Defaults to `ucla.edu,g.ucla.edu` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Email for verification codes. Without `SMTP_HOST` codes print in the terminal instead |
+
+The frontend reads `VITE_API_URL` (the backend's address) when it's built.
+
 ### After pulling new changes
 
 ```bash
