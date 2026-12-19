@@ -5,7 +5,6 @@ import { ApiError, cancelGameApi, claimEquipmentApi, createGame, fetchGames, fet
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
 import { CROWD, VENUES } from "../constants/venues"
-import { buildSeed, INITIAL_ROTATION } from "../data/seed"
 import type {
   ChatMessage,
   PlayerProfile,
@@ -98,31 +97,22 @@ interface AppController {
 
 const AppContext = createContext<AppController | null>(null)
 
-const seed = buildSeed()
-const seedIds = new Set(seed.games.map((game) => game.id))
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [tab, setTab] = useState<TabId>("explore")
   const [apiOnline, setApiOnline] = useState<boolean | null>(null)
-  const [games, setGames] = useState<Game[]>(seed.games)
-  const [extras, setExtras] = useState<Record<string, GameExtras>>(seed.extras)
+  const [games, setGames] = useState<Game[]>([])
+  const [extras, setExtras] = useState<Record<string, GameExtras>>({})
   const [venues, setVenues] = useState<Venue[]>(VENUES)
   const [party, setParty] = useState<Party>({
-    name: "Wooden 5s",
+    name: "My party",
     sports: "basketball",
     format: "5v5",
     skilllevel: "intermediate",
-    members: [
-      { name: CURRENT_USER, ready: true },
-      // demo friends (skip one if it happens to be your own username)
-      ...[
-        { name: "Luis Ortega", ready: true },
-        { name: "Priya Shah", ready: false },
-      ].filter((member) => member.name !== CURRENT_USER),
-    ],
+    members: [{ name: CURRENT_USER, ready: true }],
   })
   const [queue, setQueue] = useState<QueueEntry[]>([])
-  const [rotation, setRotation] = useState<Record<string, Rotation>>(INITIAL_ROTATION)
+  const [rotation, setRotation] = useState<Record<string, Rotation>>({})
   const [endorsements, setEndorsements] = useState<Endorsement[]>([])
   const [received, setReceived] = useState<Endorsement[]>([])
   const [profile, setProfile] = useState<PlayerProfile | null>(null)
@@ -171,7 +161,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setApiOnline(true)
       applyLocations(locations)
       setGames((prev) => {
-        const local = prev.filter((game) => game.source === "local" && !seedIds.has(game.id))
+        const local = prev.filter((game) => game.source === "local")
         return [...remote.map((game) => ({ ...game, source: "api" as const })), ...local]
       })
       setExtras((prev) => {

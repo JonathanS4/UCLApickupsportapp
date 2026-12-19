@@ -1,5 +1,4 @@
 import { HostSheet } from "./components/HostSheet"
-import { InviteSheet } from "./components/InviteSheet"
 import { PhoneFrame } from "./components/PhoneFrame"
 import { ExploreScreen } from "./screens/ExploreScreen"
 import { GameDetailScreen } from "./screens/GameDetailScreen"
@@ -19,7 +18,6 @@ export default function App() {
       overlay={
         <>
           {app.hostOpen && <HostSheet />}
-          {app.inviteOpen && <InviteSheet />}
         </>
       }
     >
