@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import Base, engine, getdb
-from app.models import gameRow, playerRow, messageRow, userRow, equipmentRow
+from app.models import gameRow, playerRow, messageRow, userRow, equipmentRow, endorsementRow
 from app.auth import router as authrouter, currentuser
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator, model_validator, computed_field, ValidationError
@@ -411,6 +411,139 @@ def postmessage(gameid: UUID, body: sendmessage, user: userRow=Depends(currentus
     row.messages.append(newmessage)
     db.commit()
     return tomessage(newmessage)
+
+# ---------- endorsements: post-game shout-outs ----------
+
+ENDORSEMENTLABELS=["Great Sportsmanship", "Match MVP"]
+
+class sendendorsement(BaseModel):
+    player: str=Field(min_length=1, max_length=50)
+    label: Literal["Great Sportsmanship", "Match MVP"]
+
+class endorsement(BaseModel):
+    id: int
+    gameid: UUID
+    giver: str
+    player: str   # who received it
+    label: str
+    locationname: str
+    sentat: datetime
+
+class endorsementlists(BaseModel):
+    received: list[endorsement]
+    sent: list[endorsement]
+
+def toendorsement(row: endorsementRow) -> endorsement:
+    return endorsement(id=row.id, gameid=row.game_id, giver=row.giver, player=row.receiver, label=row.label,
+                       locationname=togame(row.game).locationname, sentat=timeToPacific(row.sentat))
+
+@app.post("/games/{gameid}/endorsements", response_model=endorsement, status_code=201)
+def endorse(gameid: UUID, body: sendendorsement, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
+    row=findgame(db, gameid, lock=True)
+    giver=user.username
+    player=body.player.strip()
+    names=[p.playername for p in row.players]
+    if togame(row).status!="ended":
+        raise HTTPException(status_code=400, detail="You can endorse teammates once the game is over")
+    if giver not in names:
+        raise HTTPException(status_code=403, detail="Only players in this game can endorse")
+    if player==giver:
+        raise HTTPException(status_code=400, detail="You can't endorse yourself")
+    if player not in names:
+        raise HTTPException(status_code=400, detail=f"{player} didn't play in this game")
+    for e in row.endorsements:
+        if e.giver==giver and e.receiver==player and e.label==body.label:
+            raise HTTPException(status_code=409, detail="Already sent")
+        # Everyone gets one MVP vote per game
+        if body.label=="Match MVP" and e.giver==giver and e.label=="Match MVP":
+            raise HTTPException(status_code=409, detail=f"You already picked {e.receiver} as MVP for this game")
+    newrow=endorsementRow(giver=giver, receiver=player, label=body.label)
+    row.endorsements.append(newrow)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Already sent")
+    return toendorsement(newrow)
+
+@app.get("/players/{playername}/endorsements", response_model=endorsementlists)
+def playerendorsements(playername: str, db: Session=Depends(getdb)):
+    name=playername.strip()
+    received=db.scalars(select(endorsementRow).where(endorsementRow.receiver==name).order_by(endorsementRow.id.desc()))
+    sent=db.scalars(select(endorsementRow).where(endorsementRow.giver==name).order_by(endorsementRow.id.desc()))
+    return endorsementlists(received=[toendorsement(e) for e in received], sent=[toendorsement(e) for e in sent])
+
+
+# ---------- player cards: real stats ----------
+
+POSITIONS=["PG", "SG", "SF", "PF", "C", "GK", "DEF", "MID", "FWD"]
+OLDESTCLASS=2020
+NEWESTCLASS=2035
+
+class playerprofile(BaseModel):
+    username: str
+    position: str | None
+    classyear: int | None
+    gamesplayed: int             # finished games you were in
+    gameshosted: int             # finished games you hosted
+    sportsplayed: dict[str, int] # e.g. {"basketball": 12, "soccer": 3}
+    mvps: int                    # "Match MVP" endorsements received
+    sportsmanship: int           # "Great Sportsmanship" endorsements received
+    joined: datetime
+
+class updateprofile(BaseModel):
+    position: str | None=None
+    classyear: int | None=None
+
+def findaccount(db: Session, playername: str) -> userRow:
+    user=db.scalar(select(userRow).where(userRow.usernamekey==playername.strip().lower()))
+    if user is None:
+        raise HTTPException(status_code=404, detail=f"No player named {playername.strip()}")
+    return user
+
+def buildprofile(db: Session, user: userRow) -> playerprofile:
+    name=user.username
+    query=select(gameRow).join(playerRow).where(playerRow.playername==name)
+    played=0
+    hosted=0
+    sports={}
+    for row in db.scalars(query):
+        if togame(row).status!="ended":
+            continue  # only finished games count
+        played+=1
+        sports[row.sports]=sports.get(row.sports, 0)+1
+        if row.host==name:
+            hosted+=1
+    mvps=0
+    good=0
+    for e in db.scalars(select(endorsementRow).where(endorsementRow.receiver==name)):
+        if e.label=="Match MVP":
+            mvps+=1
+        elif e.label=="Great Sportsmanship":
+            good+=1
+    return playerprofile(username=name, position=user.position, classyear=user.classyear,
+                         gamesplayed=played, gameshosted=hosted, sportsplayed=sports,
+                         mvps=mvps, sportsmanship=good, joined=timeToPacific(user.createdat))
+
+@app.get("/players/{playername}/profile", response_model=playerprofile)
+def getprofile(playername: str, db: Session=Depends(getdb)):
+    return buildprofile(db, findaccount(db, playername))
+
+@app.patch("/players/me/profile", response_model=playerprofile)
+def editprofile(changes: updateprofile, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
+    fields=changes.model_dump(exclude_unset=True)
+    if "position" in fields:
+        position=(fields["position"] or "").strip().upper() or None  # empty clears it
+        if position is not None and position not in POSITIONS:
+            raise HTTPException(status_code=422, detail=f"Position must be one of: {', '.join(POSITIONS)}")
+        user.position=position
+    if "classyear" in fields:
+        year=fields["classyear"]
+        if year is not None and not (OLDESTCLASS<=year<=NEWESTCLASS):
+            raise HTTPException(status_code=422, detail=f"Class year must be between {OLDESTCLASS} and {NEWESTCLASS}")
+        user.classyear=year
+    db.commit()
+    return buildprofile(db, user)
 
 @app.get("/locations",response_model=list[Location])
 def listoflocations():

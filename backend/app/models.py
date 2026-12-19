@@ -21,6 +21,7 @@ class gameRow(Base):
     players: Mapped[list["playerRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="playerRow.id")
     messages: Mapped[list["messageRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="messageRow.id")
     equipment: Mapped[list["equipmentRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="equipmentRow.id")
+    endorsements: Mapped[list["endorsementRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="endorsementRow.id")
 
 
 # Who is bringing what to a game. One row per claimed item; no row = nobody has it yet.
@@ -34,6 +35,21 @@ class equipmentRow(Base):
     claimedby: Mapped[str]=mapped_column(String(50))  # username
 
     game: Mapped[gameRow]=relationship(back_populates="equipment")
+
+
+# A post-game shout-out from one player to a teammate ("Great Sportsmanship" or "Match MVP")
+class endorsementRow(Base):
+    __tablename__="endorsements"
+    __table_args__=(UniqueConstraint("game_id", "giver", "receiver", "label"),)
+
+    id: Mapped[int]=mapped_column(Integer, primary_key=True, autoincrement=True)
+    game_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("games.id", ondelete="CASCADE"), index=True)
+    giver: Mapped[str]=mapped_column(String(50), index=True)
+    receiver: Mapped[str]=mapped_column(String(50), index=True)
+    label: Mapped[str]=mapped_column(String(30))
+    sentat: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    game: Mapped[gameRow]=relationship(back_populates="endorsements")
 
 
 class playerRow(Base):
@@ -76,6 +92,9 @@ class userRow(Base):
     codehash: Mapped[str | None]=mapped_column(String(64), nullable=True)
     codeexpires: Mapped[datetime | None]=mapped_column(DateTime(timezone=True), nullable=True)
     codesentat: Mapped[datetime | None]=mapped_column(DateTime(timezone=True), nullable=True)
+    # what shows on your player card (both optional, you set them yourself)
+    position: Mapped[str | None]=mapped_column(String(10), nullable=True)
+    classyear: Mapped[int | None]=mapped_column(Integer, nullable=True)
     codetries: Mapped[int]=mapped_column(Integer, default=0, server_default="0")
     createdat: Mapped[datetime]=mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 

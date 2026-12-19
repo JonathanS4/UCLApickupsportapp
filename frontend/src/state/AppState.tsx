@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { ApiError, cancelGameApi, createGame, fetchGames, fetchMessages, joinGameApi, leaveGameApi, sendMessageApi } from "../api/games"
+import { fetchEndorsements, fetchProfile, sendEndorsementApi, updateMyProfile } from "../api/players"
+import { ApiError, cancelGameApi, claimEquipmentApi, createGame, fetchGames, fetchMessages, joinGameApi, leaveGameApi, releaseEquipmentApi, sendMessageApi } from "../api/games"
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
 import { VENUES } from "../constants/venues"
 import { buildSeed, INITIAL_ROTATION } from "../data/seed"
 import type {
   ChatMessage,
+  PlayerProfile,
   Crowd,
   Endorsement,
   EndorsementLabel,
@@ -22,7 +24,7 @@ import type {
   Toast,
   Venue,
 } from "../types"
-import { defaultExtras, phaseFromStatus } from "../utils/format"
+import { defaultExtras, equipmentFrom, phaseFromStatus } from "../utils/format"
 
 interface Snapshot {
   games: Game[]
@@ -43,7 +45,11 @@ interface AppController {
   party: Party
   queue: QueueEntry[]
   rotation: Record<string, Rotation>
-  endorsements: Endorsement[]
+  endorsements: Endorsement[] // ones you sent
+  received: Endorsement[]
+  profile: PlayerProfile | null
+  loadProfile: () => Promise<void>
+  saveProfile: (changes: { position?: string | null; classyear?: number | null }) => Promise<boolean>
   sportFilter: Sport | "all"
   skillFilter: SkillLevel | "all"
   formatFilter: FormatId | "all"
@@ -83,7 +89,7 @@ interface AppController {
   hostGame: (input: HostInput) => Promise<void>
   toggleEquipment: (gameId: string, itemId: string) => void
   sendMessage: (gameId: string, text: string) => Promise<boolean>
-  endorse: (player: string, label: EndorsementLabel, gameLocation: string) => void
+  endorse: (game: Game, player: string, label: EndorsementLabel) => Promise<void>
   refresh: () => Promise<boolean>
   deckLabel: () => string
 }
@@ -116,6 +122,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<QueueEntry[]>([])
   const [rotation, setRotation] = useState<Record<string, Rotation>>(INITIAL_ROTATION)
   const [endorsements, setEndorsements] = useState<Endorsement[]>([])
+  const [received, setReceived] = useState<Endorsement[]>([])
+  const [profile, setProfile] = useState<PlayerProfile | null>(null)
   const [sportFilter, setSport] = useState<Sport | "all">("all")
   const [skillFilter, setSkillFilter] = useState<SkillLevel | "all">("all")
   const [formatFilter, setFormat] = useState<FormatId | "all">("all")
@@ -151,8 +159,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const next = { ...prev }
         for (const game of remote) {
           const phase = phaseFromStatus(game.status)
-          // New game: set up its extras. Known game: keep chat/equipment, just update the phase.
-          next[game.id] = next[game.id] ? { ...next[game.id], phase } : defaultExtras(game)
+          // New game: set up its extras. Known game: keep the chat, update phase/format/equipment from the backend.
+          next[game.id] = next[game.id]
+            ? { ...next[game.id], phase, format: game.format ?? next[game.id].format, equipment: equipmentFrom(game) }
+            : defaultExtras(game)
         }
         return next
       })
@@ -464,6 +474,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         maxplayers: gameCapacity(input.format),
         skilllevel: input.skilllevel,
         duration: input.duration,
+        format: input.format,
       }
       setHosting(true)
       try {
@@ -524,6 +535,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!extra || !item) return
       if (item.claimedBy && item.claimedBy !== CURRENT_USER) {
         toast(`${item.claimedBy} has the ${item.label.toLowerCase()}.`)
+        return
+      }
+      const game = live.current.games.find((entry) => entry.id === gameId)
+      if (game?.source === "api") {
+        // Save the claim on the backend so every player sees who's bringing it
+        const mine = item.claimedBy === CURRENT_USER
+        void (mine ? releaseEquipmentApi(gameId, itemId) : claimEquipmentApi(gameId, itemId))
+          .then((updated) => {
+            setGames((prev) => prev.map((entry) => (entry.id === gameId ? { ...updated, source: "api" } : entry)))
+            setExtras((prev) =>
+              prev[gameId] ? { ...prev, [gameId]: { ...prev[gameId], equipment: equipmentFrom(updated) } } : prev,
+            )
+          })
+          .catch((error: unknown) => toast(error instanceof Error ? error.message : "Could not update"))
         return
       }
       setExtras((prev) => ({
@@ -591,14 +616,56 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return true
   }, [setMessages, toast])
 
+  // Your real player card and endorsements, from the backend
+  const loadProfile = useCallback(async () => {
+    try {
+      const [card, lists] = await Promise.all([fetchProfile(CURRENT_USER), fetchEndorsements(CURRENT_USER)])
+      setProfile(card)
+      setReceived(lists.received)
+      setEndorsements(lists.sent)
+    } catch {
+      // backend offline: keep whatever we had
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadProfile()
+  }, [loadProfile])
+
+  const saveProfile = useCallback(
+    async (changes: { position?: string | null; classyear?: number | null }) => {
+      try {
+        setProfile(await updateMyProfile(changes))
+        toast("Card updated")
+        return true
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Could not save")
+        return false
+      }
+    },
+    [toast],
+  )
+
   const endorse = useCallback(
-    (player: string, label: EndorsementLabel, gameLocation: string) => {
+    async (game: Game, player: string, label: EndorsementLabel) => {
       if (player === CURRENT_USER) return
-      setEndorsements((prev) => {
-        if (prev.some((item) => item.player === player && item.label === label && item.gameLocation === gameLocation)) {
-          return prev
+      if (game.source === "api") {
+        try {
+          const sent = await sendEndorsementApi(game.id, player, label)
+          setEndorsements((prev) => [sent, ...prev])
+          toast(`Endorsed ${player} · ${label}`)
+        } catch (error) {
+          toast(error instanceof Error ? error.message : "Could not endorse")
         }
-        return [{ id: crypto.randomUUID(), player, label, gameLocation }, ...prev]
+        return
+      }
+      // demo games: just remember it in this browser
+      setEndorsements((prev) => {
+        if (prev.some((item) => item.gameId === game.id && item.player === player && item.label === label)) return prev
+        return [
+          { id: crypto.randomUUID(), gameId: game.id, giver: CURRENT_USER, player, label, gameLocation: game.location },
+          ...prev,
+        ]
       })
       toast(`Endorsed ${player} · ${label}`)
     },
@@ -617,6 +684,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       queue,
       rotation,
       endorsements,
+      received,
+      profile,
+      loadProfile,
+      saveProfile,
       sportFilter,
       skillFilter,
       formatFilter,
@@ -670,6 +741,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       queue,
       rotation,
       endorsements,
+      received,
+      profile,
+      loadProfile,
+      saveProfile,
       sportFilter,
       skillFilter,
       formatFilter,

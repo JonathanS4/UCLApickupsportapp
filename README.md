@@ -131,6 +131,24 @@ To try logged-in endpoints in the interactive docs: run `/auth/verify` or `/auth
 | GET | `/games/{gameid}/messages` | A game's chat, oldest first |
 | POST | `/games/{gameid}/messages` 🔒 | Post `{"text": "..."}` (players in that game only) |
 
+### Equipment ("I'll bring the ball")
+
+| Method | Path | What it does |
+|--------|------|--------------|
+| POST | `/games/{gameid}/equipment/{item}` 🔒 | Say you're bringing `ball`, `pinnies` or `cones` (players in that game only) |
+| DELETE | `/games/{gameid}/equipment/{item}` 🔒 | Take that back |
+
+Both return the updated game.
+
+### Endorsements and player cards
+
+| Method | Path | What it does |
+|--------|------|--------------|
+| POST | `/games/{gameid}/endorsements` 🔒 | Endorse a teammate after the game: `{"player": "...", "label": "Great Sportsmanship" or "Match MVP"}` |
+| GET | `/players/{playername}/endorsements` | `{received: [...], sent: [...]}`, newest first |
+| GET | `/players/{playername}/profile` | A player's card: games played/hosted, sports played, MVPs, sportsmanship, position, class year |
+| PATCH | `/players/me/profile` 🔒 | Set your own `position` and/or `classyear` (send `""` or `null` to clear) |
+
 ### Reference
 
 | Method | Path | What it does |
@@ -146,8 +164,12 @@ To try logged-in endpoints in the interactive docs: run `/auth/verify` or `/auth
 - `skilllevel`: `"beginner"`, `"intermediate"`, `"advanced"` or `"all"` (default `"all"`).
 - `starttime`: in the future and on a 15-minute mark (:00, :15, :30, :45). Times without a time zone are treated as Pacific.
 - `duration`: minutes, default 90, 15–240 in 15-minute steps.
+- `format`: `"3v3"` or `"5v5"` for basketball, `"7v7"` or `"11v11"` for soccer. Must match the sport, and `maxplayers` can't be more than the format holds (3v3 = 6). If left out, it's guessed from `maxplayers`.
+- Equipment: basketball games need a `ball` and `pinnies`; soccer games also need `cones`. Each item can be claimed by one player at a time. Leaving a game releases what you claimed; claiming closes when the game ends.
 - You can't join a game once it has started.
 - Chat messages: 1–500 characters, from players in the game only.
+- Endorsements: only after the game ends, only between players who were in it, never yourself, each label once per teammate per game, and **one Match MVP vote per player per game**.
+- Player cards only count **finished** games. Positions: `PG SG SF PF C` (basketball), `GK DEF MID FWD` (soccer). Class year: 2020–2035.
 
 ### Listing
 
@@ -167,7 +189,12 @@ To try logged-in endpoints in the interactive docs: run `/auth/verify` or `/auth
 
 ## What a game looks like
 
-Every game includes `id`, `sports`, `location`, `locationname`, `starttime`, `endtime`, `duration`, `maxplayers`, `skilllevel`, `host`, `players`, `spotsremaining` and `status`.
+Every game includes `id`, `sports`, `format`, `location`, `locationname`, `starttime`, `endtime`, `duration`, `maxplayers`, `skilllevel`, `host`, `players`, `equipment`, `spotsremaining` and `status`.
+
+`equipment` lists what the game needs and who's bringing it:
+```json
+[{"id": "ball", "label": "Basketball", "claimedby": "Maya Chen"}, {"id": "pinnies", "label": "Pinnies", "claimedby": null}]
+```
 
 `status` is one of:
 
@@ -183,11 +210,11 @@ Every game includes `id`, `sports`, `location`, `locationname`, `starttime`, `en
 
 | Code | When |
 |------|------|
-| **400** | Already joined, not in the game, game already started, host trying to leave, blank message |
+| **400** | Already joined, not in the game, game already started, host trying to leave, blank message, claiming after the game ended, endorsing before the game ends / yourself / someone who didn't play |
 | **401** | Not logged in, login expired, or wrong username/password |
-| **403** | Only the host can edit/cancel; only players can chat |
-| **404** | Game not found |
-| **409** | Game is full; max players below current player count; username taken |
+| **403** | Only the host can edit/cancel; only players can chat or claim equipment; you can't un-claim someone else's item; only players in a game can endorse |
+| **404** | Game not found; that sport doesn't have that equipment item; no player with that name |
+| **409** | Game is full; max players below current player count; username taken; someone else is already bringing that item; endorsement already sent or MVP vote already used |
 | **422** | Invalid input (the reason is in `detail`) |
 
 ## Data

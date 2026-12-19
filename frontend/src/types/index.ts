@@ -25,6 +25,8 @@ export interface ApiGame {
   endtime?: string
   status?: string
   spotsremaining?: number
+  format?: FormatId
+  equipment?: { id: string; label: string; claimedby: string | null }[]
 }
 
 export interface Game extends ApiGame {
@@ -38,6 +40,7 @@ export interface CreateGameBody {
   maxplayers: number
   skilllevel: SkillLevel
   duration: number
+  format: FormatId
 }
 
 export interface EquipmentItem {
@@ -105,9 +108,24 @@ export interface Rotation {
 
 export interface Endorsement {
   id: string
-  player: string
+  gameId: string
+  giver: string
+  player: string // who received it
   label: EndorsementLabel
   gameLocation: string
+}
+
+// A player's card, with real numbers from the backend
+export interface PlayerProfile {
+  username: string
+  position: string | null
+  classyear: number | null
+  gamesplayed: number
+  gameshosted: number
+  sportsplayed: Partial<Record<Sport, number>>
+  mvps: number
+  sportsmanship: number
+  joined: string
 }
 
 export interface HostInput {

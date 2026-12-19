@@ -19,9 +19,9 @@ export function EndorsePanel({ game }: { game: Game }) {
           <p className="text-sm font-semibold">{name}</p>
           <div className="mt-2 grid grid-cols-1 gap-2">
             {LABELS.map((label) => {
-              const given = endorsements.some((item) => item.player === name && item.label === label && item.gameLocation === game.location)
+              const given = endorsements.some((item) => item.gameId === game.id && item.player === name && item.label === label)
               return (
-                <Button key={label} tone={given ? "ink" : "ghost"} className="w-full py-2 text-xs" onClick={() => endorse(name, label, game.location)} disabled={given}>
+                <Button key={label} tone={given ? "ink" : "ghost"} className="w-full py-2 text-xs" onClick={() => void endorse(game, name, label)} disabled={given}>
                   {given ? `${label} sent` : label}
                 </Button>
               )

@@ -83,6 +83,25 @@ export async function joinGameApi(id: string) {
   return forDisplay((await read(response)) as ApiGame)
 }
 
+// ---------- equipment: "I'll bring the ball" ----------
+// Both return the updated game, including who has each item now
+export async function claimEquipmentApi(gameId: string, item: string) {
+  const response = await fetch(`${API_URL}/games/${gameId}/equipment/${item}`, {
+    method: "POST",
+    headers: authHeaders(),
+    signal: AbortSignal.timeout(4000),
+  })
+  return forDisplay((await read(response)) as ApiGame)
+}
+export async function releaseEquipmentApi(gameId: string, item: string) {
+  const response = await fetch(`${API_URL}/games/${gameId}/equipment/${item}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+    signal: AbortSignal.timeout(4000),
+  })
+  return forDisplay((await read(response)) as ApiGame)
+}
+
 // ---------- team chat ----------
 interface ApiMessage {
   id: number

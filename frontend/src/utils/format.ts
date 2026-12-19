@@ -53,12 +53,18 @@ export function phaseFromStatus(status: string | undefined): Phase {
   return "upcoming"
 }
 
+// The backend's equipment list (who's bringing what), in the shape the app uses
+export function equipmentFrom(game: ApiGame): EquipmentItem[] {
+  if (!game.equipment) return defaultEquipment(game.sports)
+  return game.equipment.map((item) => ({ id: item.id, label: item.label, claimedBy: item.claimedby }))
+}
+
 export function defaultExtras(game: ApiGame): GameExtras {
   return {
-    format: inferFormat(game.sports, game.maxplayers),
+    format: game.format ?? inferFormat(game.sports, game.maxplayers),
     venueId: venueIdFromLocation(game.location),
     phase: phaseFromStatus(game.status),
-    equipment: defaultEquipment(game.sports),
+    equipment: equipmentFrom(game),
     messages: [],
   }
 }

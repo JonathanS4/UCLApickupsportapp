@@ -13,25 +13,11 @@ export const FRIENDS = [
   "Jordan Hale",
   "Chris Patel",
 ]
-export const PROFILE = {
-  get name() {
-    return CURRENT_USER
-  },
-  position: "PG",
-  overall: 86,
-  sportLine: "Basketball · also queues soccer",
-  year: "UCLA · Class of 2027",
-  season: "Fall 2026",
-  tags: ["Floor General", "3-and-D"],
-  stats: [
-    { label: "Games", value: "46" },
-    { label: "Win %", value: "68" },
-    { label: "MVP", value: "11" },
-    { label: "Sportsmanship", value: "4.8" },
-  ],
-  received: [
-    { player: "Luis Ortega", label: "Match MVP" },
-    { player: "Priya Shah", label: "Great Sportsmanship" },
-    { player: "Noah Kim", label: "Great Sportsmanship" },
-  ],
+export const POSITIONS = ["PG", "SG", "SF", "PF", "C", "GK", "DEF", "MID", "FWD"]
+
+// "Fall 2026", "Winter 2027"... for the label under your card
+export function currentSeason(date = new Date()) {
+  const month = date.getMonth() // 0 = January
+  const name = month <= 2 ? "Winter" : month <= 5 ? "Spring" : month <= 7 ? "Summer" : "Fall"
+  return `${name} ${date.getFullYear()}`
 }
