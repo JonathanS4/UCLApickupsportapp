@@ -15,7 +15,7 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.db import getdb
 from app.mailer import sendverification
 from app.models import sessionRow, userRow
+from app.ratelimit import clientip, limiter
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -34,6 +35,14 @@ EMAILPATTERN = re.compile(r"^[a-z0-9._%+-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)$")
 CODEMINUTES = 15  # how long an emailed code works
 MAXCODETRIES = 5  # wrong guesses allowed before the code is dead
 RESENDSECONDS = 60  # minimum time between emails to the same address
+
+# Rate limits. The per-address ones are generous on purpose: a whole dorm or lecture hall can share
+# one campus Wi-Fi address. The real protection against guessing passwords is the per-username limit.
+SIGNUPSPERHOUR = 30
+CODEREQUESTSPERHOUR = 30
+VERIFIESPER15MIN = 100
+LOGINSPER5MIN = 100
+FAILEDLOGINSPER15MIN = 10  # wrong passwords for one username, from anywhere
 
 
 # ---------- emails and codes ----------
@@ -155,7 +164,8 @@ class me(BaseModel):
 
 
 @router.post("/signup", response_model=codesent, status_code=201)
-def signup(body: signupbody, db: Session = Depends(getdb)):
+def signup(body: signupbody, request: Request, db: Session = Depends(getdb)):
+    limiter.hit(f"signup:{clientip(request)}", SIGNUPSPERHOUR, 3600)
     username = body.username.strip()
     if not USERNAMEPATTERN.match(username):
         raise HTTPException(status_code=422, detail="Username must be 3-30 characters: letters, numbers, spaces, . _ -")
@@ -195,7 +205,8 @@ def signup(body: signupbody, db: Session = Depends(getdb)):
 
 
 @router.post("/verify", response_model=loggedin)
-def verify(body: verifybody, db: Session = Depends(getdb)):
+def verify(body: verifybody, request: Request, db: Session = Depends(getdb)):
+    limiter.hit(f"verify:{clientip(request)}", VERIFIESPER15MIN, 900)
     _, emailkey = cleanemail(body.email)
     bad = HTTPException(status_code=400, detail="That code is wrong or expired. Ask for a new one")
     user = db.scalar(select(userRow).where(userRow.emailkey == emailkey))
@@ -214,7 +225,8 @@ def verify(body: verifybody, db: Session = Depends(getdb)):
 
 
 @router.post("/resend", status_code=204)
-def resend(body: resendbody, db: Session = Depends(getdb)):
+def resend(body: resendbody, request: Request, db: Session = Depends(getdb)):
+    limiter.hit(f"codes:{clientip(request)}", CODEREQUESTSPERHOUR, 3600)
     _, emailkey = cleanemail(body.email)
     user = db.scalar(select(userRow).where(userRow.emailkey == emailkey))
     # Always answers the same way, so this can't be used to find out who has an account
@@ -231,10 +243,15 @@ def resend(body: resendbody, db: Session = Depends(getdb)):
 
 
 @router.post("/login", response_model=loggedin)
-def login(body: credentials, db: Session = Depends(getdb)):
-    user = db.scalar(select(userRow).where(userRow.usernamekey == body.username.strip().lower()))
+def login(body: credentials, request: Request, db: Session = Depends(getdb)):
+    limiter.hit(f"login:{clientip(request)}", LOGINSPER5MIN, 300)
+    usernamekey = body.username.strip().lower()
+    failures = f"failedlogin:{usernamekey}"
+    limiter.check(failures, FAILEDLOGINSPER15MIN, 900)
+    user = db.scalar(select(userRow).where(userRow.usernamekey == usernamekey))
     # Same message either way, so nobody can find out which usernames exist
     if user is None or not checkpassword(body.password, user.passwordhash):
+        limiter.record(failures, 900)  # counted even for usernames that don't exist
         raise HTTPException(status_code=401, detail="Wrong username or password")
     if not user.emailverified:
         # They proved the password, so it's fine to say which email to check

@@ -6,6 +6,14 @@ from sqlalchemy.pool import StaticPool
 
 from app.main import app
 from app.db import Base, getdb
+from app.ratelimit import limiter
+
+# Every test starts with fresh rate limit counts, otherwise one test's attempts would count against the next
+@pytest.fixture(autouse=True)
+def clean_limits():
+    limiter.clear()
+    yield
+    limiter.clear()
 
 @pytest.fixture
 def session_maker():
