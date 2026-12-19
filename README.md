@@ -37,6 +37,20 @@ npm run dev
 Open http://localhost:3000. You'll see the login screen first; create an account to get in.
 The frontend talks to http://127.0.0.1:8000 by default; set `VITE_API_URL` to change that.
 
+### Settings (environment variables)
+
+Everything has a working default for local development. Put overrides in `backend/.env` (see `backend/.env.example`), or in your host's settings page when deployed.
+
+| Variable | What it does |
+|----------|--------------|
+| `DATABASE_URL` | Database to use. Defaults to a local `pickup.db` file; use a `postgresql://...` URL in production |
+| `CORS_ORIGINS` | Website(s) allowed to call the API, e.g. `https://bruinplay.vercel.app`. Required once the frontend is deployed |
+| `TRUSTED_PROXY_HOPS` | Set to `1` when deployed behind Render/Fly/etc. so rate limits can tell users apart (see "Rate limits"). Leave unset locally |
+| `ALLOWED_EMAIL_DOMAINS` | Who can sign up. Defaults to `ucla.edu,g.ucla.edu` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Email for verification codes. Without `SMTP_HOST` codes print in the terminal instead |
+
+The frontend reads `VITE_API_URL` (the backend's address) when it's built.
+
 ### After pulling new changes
 
 ```bash
@@ -63,10 +77,20 @@ So there's no `playername`, `host` or `author` to send.
 - Usernames: 3–30 characters (letters, numbers, spaces, `.` `_` `-`). Capitals don't matter for uniqueness or logging in, so "Jonathan" and "jonathan" are the same account.
 - Passwords: at least 8 characters. Stored only as a scrypt hash, never in plain text.
 - Emails: one account per email (`+tags` don't count as a different email). Codes last 15 minutes, allow 5 wrong guesses, and a new one can be requested once a minute with `POST /auth/resend`. You can't log in until you've verified.
+- **Forgot password:** `POST /auth/forgot` with `{"email": "..."}` emails a code (it always answers `204`, whether or not the email has an account). Then `POST /auth/reset` with `{"email": "...", "code": "...", "password": "..."}` sets the new password, logs out every other device, lifts any login lockout and returns a `token`. Same code rules as signup. Accounts made before emails existed have no email, so they can't use this.
 - Accounts made before emails existed have no email and still work.
 - A login lasts 30 days. Logging out ends that device's login only.
 
 **Email in development:** if `SMTP_HOST` isn't set, no email is sent. The code is printed in the backend terminal instead (look for `Verification code for ...`). To send real emails, copy `backend/.env.example` to `backend/.env` and fill in the `SMTP_` lines.
+
+### Rate limits
+
+Too many attempts get a `429` with a `Retry-After` header.
+
+- **Logging in:** 10 wrong passwords for one username (from anywhere) locks that username for 15 minutes. Successful logins don't count. The downside is that someone could deliberately lock out a username; it's the price of stopping password guessing.
+- **Per address:** 30 signups/hour, 30 code requests/hour, 100 code guesses per 15 minutes, 100 logins per 5 minutes. These are loose on purpose, since many students share campus Wi-Fi.
+- Counts are kept in the server's memory: they reset when it restarts and aren't shared between several server copies. Fine for one small server.
+- **Important when deploying:** behind a host's load balancer every request looks like it comes from the load balancer, so all users would share one limit. Set `TRUSTED_PROXY_HOPS=1` there.
 
 To try logged-in endpoints in the interactive docs: run `/auth/verify` or `/auth/login`, copy the `token`, then paste `Bearer <token>` into the endpoint's `authorization` field.
 
@@ -81,6 +105,8 @@ To try logged-in endpoints in the interactive docs: run `/auth/verify` or `/auth
 | POST | `/auth/signup` | Start an account and email a code. Returns `{username, email, needsverification}` |
 | POST | `/auth/verify` | Swap the emailed code for a login, returns `{username, token}` |
 | POST | `/auth/resend` | Email a new code (once a minute) |
+| POST | `/auth/forgot` | Email a password reset code (once a minute) |
+| POST | `/auth/reset` | Swap the code for a new password, returns `{username, token}` |
 | POST | `/auth/login` | Log in, returns `{username, token}` |
 | GET | `/auth/me` 🔒 | Who am I? Returns `{username}` |
 | POST | `/auth/logout` 🔒 | End this device's login |

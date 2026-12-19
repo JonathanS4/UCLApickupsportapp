@@ -6,6 +6,14 @@ from sqlalchemy.pool import StaticPool
 
 from app.main import app
 from app.db import Base, getdb
+from app.ratelimit import limiter
+
+# Every test starts with fresh rate limit counts, otherwise one test's attempts would count against the next
+@pytest.fixture(autouse=True)
+def clean_limits():
+    limiter.clear()
+    yield
+    limiter.clear()
 
 @pytest.fixture
 def session_maker():
@@ -27,6 +35,7 @@ def client(session_maker, monkeypatch):
     # No real emails in tests: codes that would be emailed are collected as (address, code)
     codes=[]
     monkeypatch.setattr("app.auth.sendverification", lambda to, code: codes.append((to, code)))
+    monkeypatch.setattr("app.auth.sendresetcode", lambda to, code: codes.append((to, code)))
     c=TestClient(app)
     c.codes=codes
     yield c
