@@ -6,10 +6,13 @@
 # 3. currentuser() looks the token up and returns the user, or a 401 if it's missing/wrong.
 # Passwords and tokens are only ever stored as hashes, so a leaked database doesn't leak them.
 #
+# Forgot your password? /auth/forgot emails a code and /auth/reset swaps it for a new password.
+#
 # Signing up needs a UCLA email: signup emails a 6-digit code, and /auth/verify swaps the code for the
 # token. Nobody gets a token (or can log in) before verifying.
 
 import hashlib
+import logging
 import os
 import re
 import secrets
@@ -22,11 +25,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import getdb
-from app.mailer import sendverification
+from app.mailer import sendresetcode, sendverification
 from app.models import sessionRow, userRow
 from app.ratelimit import clientip, limiter
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+log = logging.getLogger("uvicorn.error")
 
 SESSIONDAYS = 30  # how long a login lasts
 USERNAMEPATTERN = re.compile(r"^[A-Za-z0-9 ._-]{3,30}$")
@@ -63,6 +67,25 @@ def aware(value: datetime) -> datetime:
 
 def hashcode(code: str) -> str:
     return hashlib.sha256(code.encode()).hexdigest()
+
+
+def clearcode(user: userRow) -> None:
+    user.codehash = user.codeexpires = user.codesentat = None
+    user.codetries = 0
+
+
+# Raises 400 unless `code` is the user's current, unexpired code and they still have guesses left.
+# Every guess is counted, right or wrong.
+def checkcode(db: Session, user: userRow, code: str) -> None:
+    bad = HTTPException(status_code=400, detail="That code is wrong or expired. Ask for a new one")
+    if user.codehash is None or user.codeexpires is None:
+        raise bad
+    if datetime.now(timezone.utc) > aware(user.codeexpires) or user.codetries >= MAXCODETRIES:
+        raise bad
+    user.codetries += 1
+    if not secrets.compare_digest(hashcode(code.strip()), user.codehash):
+        db.commit()
+        raise bad
 
 
 def issuecode(user: userRow) -> str:
@@ -148,6 +171,16 @@ class resendbody(BaseModel):
     email: str = Field(min_length=3, max_length=120)
 
 
+class forgotbody(BaseModel):
+    email: str = Field(min_length=3, max_length=120)
+
+
+class resetbody(BaseModel):
+    email: str = Field(min_length=3, max_length=120)
+    code: str = Field(min_length=1, max_length=10)
+    password: str = Field(min_length=1, max_length=128)
+
+
 class loggedin(BaseModel):
     username: str
     token: str
@@ -208,18 +241,12 @@ def signup(body: signupbody, request: Request, db: Session = Depends(getdb)):
 def verify(body: verifybody, request: Request, db: Session = Depends(getdb)):
     limiter.hit(f"verify:{clientip(request)}", VERIFIESPER15MIN, 900)
     _, emailkey = cleanemail(body.email)
-    bad = HTTPException(status_code=400, detail="That code is wrong or expired. Ask for a new one")
     user = db.scalar(select(userRow).where(userRow.emailkey == emailkey))
-    if user is None or user.emailverified or user.codehash is None or user.codeexpires is None:
-        raise bad
-    if datetime.now(timezone.utc) > aware(user.codeexpires) or user.codetries >= MAXCODETRIES:
-        raise bad
-    user.codetries += 1
-    if not secrets.compare_digest(hashcode(body.code.strip()), user.codehash):
-        db.commit()
-        raise bad
+    if user is None or user.emailverified:
+        raise HTTPException(status_code=400, detail="That code is wrong or expired. Ask for a new one")
+    checkcode(db, user, body.code)
     user.emailverified = True
-    user.codehash = user.codeexpires = None
+    clearcode(user)
     db.commit()
     return loggedin(username=user.username, token=startsession(db, user))
 
@@ -240,6 +267,43 @@ def resend(body: resendbody, request: Request, db: Session = Depends(getdb)):
         sendverification(user.email, code)
     except Exception:
         raise HTTPException(status_code=503, detail="Couldn't send the email. Try again in a minute")
+
+
+@router.post("/forgot", status_code=204)
+def forgot(body: forgotbody, request: Request, db: Session = Depends(getdb)):
+    limiter.hit(f"codes:{clientip(request)}", CODEREQUESTSPERHOUR, 3600)
+    _, emailkey = cleanemail(body.email)
+    user = db.scalar(select(userRow).where(userRow.emailkey == emailkey))
+    # Always answers the same way, so this can't be used to find out who has an account
+    if user is None or not user.emailverified:
+        return
+    if user.codesentat and datetime.now(timezone.utc) - aware(user.codesentat) < timedelta(seconds=RESENDSECONDS):
+        return
+    code = issuecode(user)
+    db.commit()
+    try:
+        sendresetcode(user.email, code)
+    except Exception:
+        # Not reported to the caller (that would reveal the account exists), so leave a trace for us
+        log.exception("Couldn't send a password reset email")
+
+
+@router.post("/reset", response_model=loggedin)
+def reset(body: resetbody, request: Request, db: Session = Depends(getdb)):
+    limiter.hit(f"verify:{clientip(request)}", VERIFIESPER15MIN, 900)
+    _, emailkey = cleanemail(body.email)
+    if len(body.password) < 8:
+        raise HTTPException(status_code=422, detail="Password must be at least 8 characters")
+    user = db.scalar(select(userRow).where(userRow.emailkey == emailkey))
+    if user is None or not user.emailverified:
+        raise HTTPException(status_code=400, detail="That code is wrong or expired. Ask for a new one")
+    checkcode(db, user, body.code)
+    user.passwordhash = hashpassword(body.password)
+    clearcode(user)
+    user.sessions.clear()  # log out every device, in case someone else had the old password
+    db.commit()
+    limiter.forget(f"failedlogin:{user.usernamekey}")  # they've proven who they are, so lift any lockout
+    return loggedin(username=user.username, token=startsession(db, user))
 
 
 @router.post("/login", response_model=loggedin)

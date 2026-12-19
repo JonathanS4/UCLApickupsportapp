@@ -35,6 +35,7 @@ def client(session_maker, monkeypatch):
     # No real emails in tests: codes that would be emailed are collected as (address, code)
     codes=[]
     monkeypatch.setattr("app.auth.sendverification", lambda to, code: codes.append((to, code)))
+    monkeypatch.setattr("app.auth.sendresetcode", lambda to, code: codes.append((to, code)))
     c=TestClient(app)
     c.codes=codes
     yield c

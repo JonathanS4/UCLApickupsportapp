@@ -77,6 +77,7 @@ So there's no `playername`, `host` or `author` to send.
 - Usernames: 3–30 characters (letters, numbers, spaces, `.` `_` `-`). Capitals don't matter for uniqueness or logging in, so "Jonathan" and "jonathan" are the same account.
 - Passwords: at least 8 characters. Stored only as a scrypt hash, never in plain text.
 - Emails: one account per email (`+tags` don't count as a different email). Codes last 15 minutes, allow 5 wrong guesses, and a new one can be requested once a minute with `POST /auth/resend`. You can't log in until you've verified.
+- **Forgot password:** `POST /auth/forgot` with `{"email": "..."}` emails a code (it always answers `204`, whether or not the email has an account). Then `POST /auth/reset` with `{"email": "...", "code": "...", "password": "..."}` sets the new password, logs out every other device, lifts any login lockout and returns a `token`. Same code rules as signup. Accounts made before emails existed have no email, so they can't use this.
 - Accounts made before emails existed have no email and still work.
 - A login lasts 30 days. Logging out ends that device's login only.
 
@@ -104,6 +105,8 @@ To try logged-in endpoints in the interactive docs: run `/auth/verify` or `/auth
 | POST | `/auth/signup` | Start an account and email a code. Returns `{username, email, needsverification}` |
 | POST | `/auth/verify` | Swap the emailed code for a login, returns `{username, token}` |
 | POST | `/auth/resend` | Email a new code (once a minute) |
+| POST | `/auth/forgot` | Email a password reset code (once a minute) |
+| POST | `/auth/reset` | Swap the code for a new password, returns `{username, token}` |
 | POST | `/auth/login` | Log in, returns `{username, token}` |
 | GET | `/auth/me` 🔒 | Who am I? Returns `{username}` |
 | POST | `/auth/logout` 🔒 | End this device's login |

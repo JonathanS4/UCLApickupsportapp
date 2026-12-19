@@ -56,6 +56,12 @@ export async function signup(username: string, email: string, password: string) 
   await send("/auth/signup", { username, email, password })
 }
 export const verify = (email: string, code: string) => send("/auth/verify", { email, code })
+// Forgot password: we email a code (the answer is always the same, whether or not the email has an account)
+export async function forgotPassword(email: string) {
+  await send("/auth/forgot", { email })
+}
+export const resetPassword = (email: string, code: string, password: string) =>
+  send("/auth/reset", { email, code, password })
 export const login = (username: string, password: string) => send("/auth/login", { username, password })
 export async function resendCode(email: string) {
   await fetch(`${API_URL}/auth/resend`, {

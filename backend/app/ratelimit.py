@@ -50,6 +50,9 @@ class RateLimiter:
             if not times or now - times[-1] >= window:
                 del self.attempts[key]
 
+    def forget(self, key: str) -> None:
+        self.attempts.pop(key, None)
+
     def clear(self) -> None:
         self.attempts.clear()
 
