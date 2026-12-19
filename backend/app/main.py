@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.db import Base, engine, getdb
-from app.models import gameRow, playerRow, messageRow, userRow
+from app.models import gameRow, playerRow, messageRow, userRow, equipmentRow
 from app.auth import router as authrouter, currentuser
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator, model_validator, computed_field, ValidationError
@@ -31,6 +31,21 @@ app.add_middleware(CORSMiddleware,
                    allow_headers=['*'],)
 
 maxplayers={"basketball":10,"soccer":22}
+
+# Game formats: which sport they belong to and how many players per team
+FORMATS={"3v3": ("basketball", 3), "5v5": ("basketball", 5), "7v7": ("soccer", 7), "11v11": ("soccer", 11)}
+
+# What each sport needs someone to bring: (id, label)
+EQUIPMENT={
+    "basketball": [("ball", "Basketball"), ("pinnies", "Pinnies")],
+    "soccer": [("ball", "Soccer ball"), ("pinnies", "Pinnies"), ("cones", "Cones")],
+}
+
+def guessformat(sports: str, players: int) -> str:
+    # For games that didn't pick a format: same guess the frontend makes
+    if sports=="basketball":
+        return "3v3" if players<=6 else "5v5"
+    return "7v7" if players<=14 else "11v11"
 maxduration=240
 maxmessagelength=500
 
@@ -43,8 +58,9 @@ class creategame(BaseModel):
     maxplayers: int=Field(gt=1)
     skilllevel: Literal["beginner","intermediate","advanced","all"] = "all"
     duration: int=Field(default=90, ge=15, le=maxduration, multiple_of=15)  # minutes
+    format: Literal["3v3","5v5","7v7","11v11"] | None=None
 
-    @field_validator("sports","skilllevel","location",mode="before")
+    @field_validator("sports","skilllevel","location","format",mode="before")
     @classmethod
     def normalize(cls,value):
         if isinstance(value,str):
@@ -56,6 +72,18 @@ class creategame(BaseModel):
         limit=maxplayers[self.sports]
         if self.maxplayers>limit:
             raise ValueError(f"Too many players for {self.sports} game. Can have at most {limit} players")
+        return self
+
+    @model_validator(mode="after")
+    def checkformat(self):
+        if self.format is None:
+            self.format=guessformat(self.sports, self.maxplayers)
+            return self
+        sport, team=FORMATS[self.format]
+        if sport!=self.sports:
+            raise ValueError(f"{self.format} is a {sport} format, not {self.sports}")
+        if self.maxplayers>team*2:
+            raise ValueError(f"{self.format} has room for at most {team*2} players")
         return self
     @field_validator("starttime", mode="after")
     @classmethod
@@ -87,6 +115,11 @@ class creategame(BaseModel):
             raise ValueError(f"{loc.name} doesn't host {self.sports} games")
         return self
 
+class gear(BaseModel):
+    id: str
+    label: str
+    claimedby: str | None=None
+
 class game(BaseModel):
     id: UUID
     sports: str
@@ -97,6 +130,8 @@ class game(BaseModel):
     players: list[str]=[]
     host: str
     duration: int
+    format: str
+    equipment: list[gear]=[]
 
     @computed_field
     @property
@@ -138,6 +173,7 @@ class updategame(BaseModel):
     maxplayers: int | None=None
     skilllevel: str | None=None
     duration: int | None=None
+    format: str | None=None
 
 
 class Location(BaseModel):
@@ -160,10 +196,18 @@ def timeToPacific(value: datetime) -> datetime:
     return value.astimezone(pacific)
 
 def togame(row: gameRow) -> game:
+    claims={}
+    for e in row.equipment:
+        claims[e.item]=e.claimedby
+    gearlist=[]
+    for itemid, label in EQUIPMENT.get(row.sports, []):
+        gearlist.append(gear(id=itemid, label=label, claimedby=claims.get(itemid)))
     return game(id=row.id, sports=row.sports, location=row.location, 
                 starttime=timeToPacific(row.starttime), maxplayers=row.maxplayers,
                 skilllevel=row.skilllevel,players=[p.playername for p in row.players],
-                host=row.host,duration=row.duration,)
+                host=row.host,duration=row.duration,
+                format=row.format or guessformat(row.sports, row.maxplayers),
+                equipment=gearlist,)
 
 def findgame(db: Session, gameid: UUID, lock: bool=False) -> gameRow:
     row=db.get(gameRow, gameid, with_for_update=lock)
@@ -215,7 +259,7 @@ def makegame(gamein: creategame, user: userRow=Depends(currentuser), db: Session
     row=gameRow(sports=gamein.sports, location=gamein.location,
         starttime=gamein.starttime.astimezone(timezone.utc), 
         maxplayers=gamein.maxplayers, skilllevel=gamein.skilllevel,
-        host=host, duration=gamein.duration,)
+        host=host, duration=gamein.duration, format=gamein.format,)
     row.players.append(playerRow(playername=host))
     db.add(row)
     db.commit()
@@ -253,6 +297,10 @@ def leavegame(gameid: UUID, user: userRow=Depends(currentuser), db: Session=Depe
     for p in row.players:
         if p.playername==name:
             row.players.remove(p)
+            # Anything you said you'd bring is up for grabs again
+            for e in list(row.equipment):
+                if e.claimedby==name:
+                    row.equipment.remove(e)
             db.commit()
             return togame(row)
     raise HTTPException(status_code=400,detail="Player is not in this game")
@@ -269,7 +317,7 @@ def editgame(gameid: UUID, changes: updategame, user: userRow=Depends(currentuse
     row=findgame(db, gameid, lock=True)
     checkhost(row, user)
     current=togame(row).model_dump(
-        include={"sports","location","starttime","maxplayers","skilllevel","duration"})
+        include={"sports","location","starttime","maxplayers","skilllevel","duration","format"})
     current.update(changes.model_dump(exclude_unset=True))
     try:
         checked=creategame(**current)
@@ -282,7 +330,52 @@ def editgame(gameid: UUID, changes: updategame, user: userRow=Depends(currentuse
     row.maxplayers=checked.maxplayers
     row.skilllevel=checked.skilllevel
     row.duration=checked.duration
+    row.format=checked.format
     db.commit()
+    return togame(row)
+
+# ---------- equipment: "I'll bring the ball" ----------
+
+def findgear(row: gameRow, item: str) -> str:
+    for itemid, label in EQUIPMENT.get(row.sports, []):
+        if itemid==item:
+            return label
+    raise HTTPException(status_code=404, detail=f"{row.sports.capitalize()} games don't have '{item}'")
+
+@app.post("/games/{gameid}/equipment/{item}", response_model=game)
+def claimequipment(gameid: UUID, item: str, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
+    row=findgame(db, gameid, lock=True)
+    label=findgear(row, item)
+    name=user.username
+    if name not in [p.playername for p in row.players]:
+        raise HTTPException(status_code=403, detail="Join the game first")
+    if togame(row).status=="ended":
+        raise HTTPException(status_code=400, detail="This game is over")
+    for e in row.equipment:
+        if e.item==item:
+            if e.claimedby==name:
+                return togame(row)  # already yours, nothing to do
+            raise HTTPException(status_code=409, detail=f"{e.claimedby} is bringing the {label.lower()}")
+    row.equipment.append(equipmentRow(item=item, claimedby=name))
+    try:
+        db.commit()
+    except IntegrityError:
+        # someone else claimed it at the exact same moment
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Someone just claimed the {label.lower()}")
+    return togame(row)
+
+@app.delete("/games/{gameid}/equipment/{item}", response_model=game)
+def releaseequipment(gameid: UUID, item: str, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
+    row=findgame(db, gameid, lock=True)
+    label=findgear(row, item)
+    for e in row.equipment:
+        if e.item==item:
+            if e.claimedby!=user.username:
+                raise HTTPException(status_code=403, detail=f"{e.claimedby} is bringing the {label.lower()}, not you")
+            row.equipment.remove(e)
+            db.commit()
+            break
     return togame(row)
 
 class sendmessage(BaseModel):

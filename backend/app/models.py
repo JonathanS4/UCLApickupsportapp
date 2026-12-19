@@ -15,9 +15,25 @@ class gameRow(Base):
     skilllevel: Mapped[str]=mapped_column(String(20), default="all")
     host: Mapped[str]=mapped_column(String, nullable=False)
     duration: Mapped[int]=mapped_column(Integer, default=90, server_default="90")
+    # "3v3", "5v5", "7v7" or "11v11" (empty for games made before formats were saved)
+    format: Mapped[str | None]=mapped_column(String(10), nullable=True)
 
     players: Mapped[list["playerRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="playerRow.id")
     messages: Mapped[list["messageRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="messageRow.id")
+    equipment: Mapped[list["equipmentRow"]]=relationship(back_populates="game", cascade="all, delete-orphan", order_by="equipmentRow.id")
+
+
+# Who is bringing what to a game. One row per claimed item; no row = nobody has it yet.
+class equipmentRow(Base):
+    __tablename__="game_equipment"
+    __table_args__=(UniqueConstraint("game_id", "item"),)
+
+    id: Mapped[int]=mapped_column(Integer, primary_key=True, autoincrement=True)
+    game_id: Mapped[uuid.UUID]=mapped_column(ForeignKey("games.id", ondelete="CASCADE"), index=True)
+    item: Mapped[str]=mapped_column(String(20))       # "ball", "pinnies", "cones"
+    claimedby: Mapped[str]=mapped_column(String(50))  # username
+
+    game: Mapped[gameRow]=relationship(back_populates="equipment")
 
 
 class playerRow(Base):
