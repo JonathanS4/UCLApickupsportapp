@@ -11,6 +11,19 @@ jobs:
   backend:
     name: Backend tests
     runs-on: ubuntu-latest
+    # A throwaway Postgres, because that's what production uses (the tests themselves use SQLite)
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -23,11 +36,18 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
       - run: pytest -q
-      # The migrations should build the same tables the models describe
-      - name: Migrations run on an empty database
+      - name: Migrations run on an empty SQLite database
         run: alembic upgrade head
         env:
           DATABASE_URL: sqlite:///./ci.db
+      # Up, all the way back down, and up again, so every migration's downgrade works too
+      - name: Migrations run on Postgres
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
 
   frontend:
     name: Frontend build
