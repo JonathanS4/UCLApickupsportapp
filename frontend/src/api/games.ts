@@ -1,7 +1,7 @@
 import type { ApiGame, ChatMessage, CreateGameBody } from "../types"
 import { detailText } from "../utils/format"
 import { authHeaders, loginExpired } from "./auth"
-const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000"
+import { API_URL, REQUEST_TIMEOUT_MS } from "./config"
 export class ApiError extends Error {
   status: number
   constructor(message: string, status: number) {
@@ -31,7 +31,7 @@ function forDisplay(game: ApiGame & { locationname?: string }): ApiGame {
 }
 
 async function getList(url: string | URL) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(4000) })
+  const response = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   const data = await read(response)
   if (!Array.isArray(data)) throw new ApiError("Unexpected games payload", 500)
   return (data as ApiGame[]).map(forDisplay)
@@ -52,7 +52,7 @@ export async function createGame(body: CreateGameBody) {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return forDisplay((await read(response)) as ApiGame)
 }
@@ -60,7 +60,7 @@ export async function cancelGameApi(id: string) {
   const response = await fetch(`${API_URL}/games/${id}`, {
     method: "DELETE",
     headers: authHeaders(),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   // 204 means "done, nothing to send back", so only read the body when something went wrong
   if (!response.ok) await read(response)
@@ -70,7 +70,7 @@ export async function leaveGameApi(id: string) {
   const response = await fetch(`${API_URL}/games/${id}/join`, {
     method: "DELETE",
     headers: authHeaders(),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return forDisplay((await read(response)) as ApiGame)
 }
@@ -78,7 +78,7 @@ export async function joinGameApi(id: string) {
   const response = await fetch(`${API_URL}/games/${id}/join`, {
     method: "POST",
     headers: authHeaders(),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return forDisplay((await read(response)) as ApiGame)
 }
@@ -89,7 +89,7 @@ export async function claimEquipmentApi(gameId: string, item: string) {
   const response = await fetch(`${API_URL}/games/${gameId}/equipment/${item}`, {
     method: "POST",
     headers: authHeaders(),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return forDisplay((await read(response)) as ApiGame)
 }
@@ -97,7 +97,7 @@ export async function releaseEquipmentApi(gameId: string, item: string) {
   const response = await fetch(`${API_URL}/games/${gameId}/equipment/${item}`, {
     method: "DELETE",
     headers: authHeaders(),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return forDisplay((await read(response)) as ApiGame)
 }
@@ -113,7 +113,7 @@ function toChat(message: ApiMessage): ChatMessage {
   return { id: String(message.id), author: message.author, text: message.text, at: message.sentat }
 }
 export async function fetchMessages(gameId: string) {
-  const response = await fetch(`${API_URL}/games/${gameId}/messages`, { signal: AbortSignal.timeout(4000) })
+  const response = await fetch(`${API_URL}/games/${gameId}/messages`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   return ((await read(response)) as ApiMessage[]).map(toChat)
 }
 export async function sendMessageApi(gameId: string, text: string) {
@@ -121,7 +121,7 @@ export async function sendMessageApi(gameId: string, text: string) {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ text }),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return toChat((await read(response)) as ApiMessage)
 }
