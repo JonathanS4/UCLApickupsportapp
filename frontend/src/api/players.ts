@@ -2,8 +2,8 @@
 import type { Endorsement, EndorsementLabel, PlayerProfile } from "../types"
 import { detailText } from "../utils/format"
 import { authHeaders, loginExpired } from "./auth"
+import { API_URL, REQUEST_TIMEOUT_MS } from "./config"
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000"
 
 async function read(response: Response) {
   if (response.status === 401) loginExpired()
@@ -34,7 +34,7 @@ function toEndorsement(item: ApiEndorsement): Endorsement {
 
 export async function fetchProfile(name: string) {
   const response = await fetch(`${API_URL}/players/${encodeURIComponent(name)}/profile`, {
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return (await read(response)) as PlayerProfile
 }
@@ -44,14 +44,14 @@ export async function updateMyProfile(changes: { position?: string | null; class
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(changes),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return (await read(response)) as PlayerProfile
 }
 
 export async function fetchEndorsements(name: string) {
   const response = await fetch(`${API_URL}/players/${encodeURIComponent(name)}/endorsements`, {
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   const data = (await read(response)) as { received: ApiEndorsement[]; sent: ApiEndorsement[] }
   return { received: data.received.map(toEndorsement), sent: data.sent.map(toEndorsement) }
@@ -62,7 +62,7 @@ export async function sendEndorsementApi(gameId: string, player: string, label: 
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ player, label }),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return toEndorsement((await read(response)) as ApiEndorsement)
 }

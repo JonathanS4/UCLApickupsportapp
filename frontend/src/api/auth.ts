@@ -1,7 +1,7 @@
 // Login, signup, logout, and remembering the login token in this browser
 import { detailText } from "../utils/format"
+import { API_URL, REQUEST_TIMEOUT_MS } from "./config"
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000"
 const TOKEN_KEY = "bruinplay:token"
 
 export function savedToken() {
@@ -40,7 +40,7 @@ async function send(path: string, body: unknown) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(6000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   const data = (await response.json().catch(() => ({}))) as { detail?: unknown; username?: string; token?: string }
   if (response.status === 403 && data.detail && typeof data.detail === "object" && "email" in data.detail) {
@@ -68,14 +68,14 @@ export async function resendCode(email: string) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email }),
-    signal: AbortSignal.timeout(6000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   }).catch(() => {})
 }
 
 // Who is logged in? null = nobody (or the saved login expired)
 export async function whoAmI(): Promise<string | null> {
   if (!savedToken()) return null
-  const response = await fetch(`${API_URL}/auth/me`, { headers: authHeaders(), signal: AbortSignal.timeout(6000) })
+  const response = await fetch(`${API_URL}/auth/me`, { headers: authHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   if (response.status === 401) {
     saveToken(null)
     return null
