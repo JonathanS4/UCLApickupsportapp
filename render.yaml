@@ -1,0 +1,35 @@
+# Render "Blueprint": describes the backend so it can be created with a few clicks.
+# Render dashboard -> New -> Blueprint -> pick this repo. It asks for the values marked sync: false.
+# The frontend goes on Vercel (see "Deploying" in the README), and the database on Neon.
+services:
+  - type: web
+    name: bruinplay-api
+    runtime: python
+    rootDir: backend
+    # "free" falls asleep after ~15 minutes without visitors, and waking takes up to a minute.
+    # Change to "starter" ($7/month) to keep it always on.
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # Updates the database tables first, so every deploy picks up new migrations on its own
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      - key: TRUSTED_PROXY_HOPS # so rate limits tell users apart behind Render's load balancer
+        value: "1"
+      - key: DATABASE_URL # Neon connection string
+        sync: false
+      - key: CORS_ORIGINS # the Vercel address, e.g. https://bruinplay.vercel.app
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false

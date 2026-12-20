@@ -233,6 +233,27 @@ alembic upgrade head
 
 Commit the new migration file along with your code.
 
+## Deploying
+
+Three free services: **Neon** (database), **Render** (backend), **Vercel** (frontend). About an hour the first time. Everything after that deploys itself when you merge to `main`.
+
+1. **Database.** Create a project at [neon.tech](https://neon.tech) and copy the connection string (the normal one, not the "pooled" one). It looks like `postgresql://user:password@host/dbname?sslmode=require`.
+2. **Backend.** In Render: New -> Blueprint -> pick this repo (it reads `render.yaml`). Fill in:
+   - `DATABASE_URL`: the Neon string
+   - `CORS_ORIGINS`: leave blank for now, you'll fill it in at step 4
+   - the `SMTP_` values for sending emails (see below)
+
+   Render runs the migrations on every start, so there's no separate step. When it's live, open its address (like `https://bruinplay-api.onrender.com`). You should see `{"message":"Pickup sports backend is running"}`.
+3. **Frontend.** In Vercel: Add New -> Project -> pick this repo, set **Root Directory** to `frontend`, and add the environment variable `VITE_API_URL` = the Render address. Deploy.
+4. **Connect them.** Back in Render, set `CORS_ORIGINS` to the Vercel address (e.g. `https://bruinplay.vercel.app`, no slash at the end) and let it redeploy. If the site later says it can't reach the server, check this first.
+5. **Check it.** Sign up with your own `@g.ucla.edu` email, confirm the code arrives, host a game, then open the site on your phone and join it from a second account.
+
+**Sending emails.** The simplest start is a Gmail account: turn on 2-step verification, create an [app password](https://myaccount.google.com/apppasswords), then set `SMTP_HOST=smtp.gmail.com`, `SMTP_USER` to the Gmail address, `SMTP_PASSWORD` to the app password and `MAIL_FROM` to the same address. Check that a code actually reaches a `@g.ucla.edu` inbox (and not spam) before telling anyone. If `SMTP_HOST` is empty, codes only appear in Render's logs and nobody else can sign up. Gmail limits you to about 500 emails a day; a dedicated email service (Resend, Brevo) lifts that later.
+
+**The free backend falls asleep.** After about 15 minutes without visitors, the first request takes up to a minute while it wakes up (the app waits up to 15 seconds, so that first visitor may still see a loading screen). Two fixes: change `plan: free` to `plan: starter` in `render.yaml` ($7/month, always on), or set up a free pinger such as [UptimeRobot](https://uptimerobot.com) to request the backend's address every 5 minutes.
+
+**Changing settings.** `VITE_API_URL` is baked in when the frontend is built, so after changing it, redeploy on Vercel. Render environment variables take effect after a restart.
+
 ## Team workflow
 
 1. `git pull --no-edit` before starting.

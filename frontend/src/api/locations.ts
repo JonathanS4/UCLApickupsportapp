@@ -1,8 +1,8 @@
 // Places to play, and how busy each one is right now (from student crowd reports)
 import { detailText } from "../utils/format"
 import { authHeaders, loginExpired } from "./auth"
+import { API_URL, REQUEST_TIMEOUT_MS } from "./config"
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000"
 
 export interface ApiLocation {
   id: string
@@ -21,7 +21,7 @@ async function read(response: Response) {
 }
 
 export async function fetchLocations() {
-  const response = await fetch(`${API_URL}/locations`, { signal: AbortSignal.timeout(4000) })
+  const response = await fetch(`${API_URL}/locations`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   return (await read(response)) as ApiLocation[]
 }
 
@@ -30,7 +30,7 @@ export async function reportCrowdApi(locationId: string, crowd: "open" | "modera
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ crowd }),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   return (await read(response)) as ApiLocation
 }
