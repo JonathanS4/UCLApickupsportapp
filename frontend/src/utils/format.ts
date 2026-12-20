@@ -89,3 +89,13 @@ export function timeAgo(iso: string) {
   if (minutes < 60) return `${minutes} min ago`
   return `${Math.round(minutes / 60)} hr ago`
 }
+
+// Walking directions in Google Maps (opens the app on phones). Free, no API key.
+export function directionsUrl(place: string) {
+  const url = new URL("https://www.google.com/maps/dir/")
+  url.searchParams.set("api", "1")
+  url.searchParams.set("destination", place)
+  url.searchParams.set("travelmode", "walking")
+  return url.toString()
+}
+

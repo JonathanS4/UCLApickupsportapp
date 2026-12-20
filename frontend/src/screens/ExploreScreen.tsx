@@ -1,4 +1,6 @@
+import { Navigation } from "lucide-react"
 import { CROWD, openRunLabel } from "../constants/venues"
+import { directionsUrl } from "../utils/format"
 import { useApp } from "../state/AppState"
 import type { Crowd, Venue } from "../types"
 import { Card, cx } from "../components/ui"
@@ -116,7 +118,7 @@ function CrowdCard({ venue, onReport }: { venue: Venue; onReport: (crowd: Crowd,
     <Card>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#2774AE]">Inside the geofence</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#2774AE]">How busy is it?</p>
           <h2 className="mt-1 text-lg font-semibold leading-tight">{venue.name}</h2>
           <p className="text-xs text-[#1E1E1E]/55">
             {venue.detail} · {venue.area}
@@ -125,6 +127,15 @@ function CrowdCard({ venue, onReport }: { venue: Venue; onReport: (crowd: Crowd,
         <StatusPill crowd={venue.crowd} />
       </div>
       <p className="mt-2 text-sm text-[#1E1E1E]/75">{venue.blurb}</p>
+      <a
+        href={directionsUrl(venue.mapsQuery ?? `${venue.name}, UCLA`)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-[#2774AE]"
+      >
+        <Navigation size={14} />
+        Directions
+      </a>
       <div className="mt-3">
         <div className="mb-1 flex justify-between text-[10px] font-semibold uppercase tracking-wider text-[#1E1E1E]/45">
           <span>Activity</span>

@@ -150,7 +150,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           loc.crowd && loc.reportedby && loc.reportedat
             ? `${loc.reportedby} · ${timeAgo(loc.reportedat)} · ${CROWD[loc.crowd].label}`
             : null
-        return { ...venue, crowd, lastReport }
+        return { ...venue, crowd, lastReport, mapsQuery: loc.mapsquery }
       }),
     )
   }, [])

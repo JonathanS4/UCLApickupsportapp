@@ -153,7 +153,7 @@ Both return the updated game.
 
 | Method | Path | What it does |
 |--------|------|--------------|
-| GET | `/locations` | Valid locations, their sports, and the latest crowd report (`crowd`, `reportedby`, `reportedat`) |
+| GET | `/locations` | Valid locations, their sports, the latest crowd report (`crowd`, `reportedby`, `reportedat`), and `mapsquery` (what to search in Google Maps for directions) |
 | POST | `/locations/{locationid}/reports` 🔒 | Report how busy it is right now: `{"crowd": "open" / "moderate" / "full"}` |
 | GET | `/sports` | Sports and their max player limits |
 
@@ -218,6 +218,14 @@ Every game includes `id`, `sports`, `format`, `location`, `locationname`, `start
 | **404** | Game not found; that sport doesn't have that equipment item; no player with that name; unknown location |
 | **409** | Game is full; max players below current player count; username taken; someone else is already bringing that item; endorsement already sent or MVP vote already used |
 | **422** | Invalid input (the reason is in `detail`) |
+
+## Directions
+
+The app's **Directions** buttons open Google Maps with walking directions using a plain link (no API key, no billing):
+
+```
+https://www.google.com/maps/dir/?api=1&destination=<mapsquery>&travelmode=walking
+```
 
 ## Data
 

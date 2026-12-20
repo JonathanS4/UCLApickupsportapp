@@ -180,14 +180,21 @@ class Location(BaseModel):
     id: str
     name: str
     sports: list[str]
+    # What to search in Google Maps for directions (no API key needed)
+    mapsquery: str
 
 
 LOCATIONS = [
-    Location(id="wooden", name="John Wooden Center", sports=["basketball"]),
-    Location(id="drake", name="Drake Stadium", sports=["soccer"]),
-    Location(id="sunset", name="Sunset Canyon Rec Center", sports=["soccer", "basketball"]),
-    Location(id="hitch", name="Hitch Basketball Courts", sports=["basketball"]),
-    Location(id="sycamore", name="Sycamore Park", sports=["soccer", "basketball"]),
+    Location(id="wooden", name="John Wooden Center", sports=["basketball"],
+             mapsquery="John Wooden Center, UCLA, Los Angeles, CA"),
+    Location(id="drake", name="Drake Stadium", sports=["soccer"],
+             mapsquery="Drake Stadium, UCLA, Los Angeles, CA"),
+    Location(id="sunset", name="Sunset Canyon Rec Center", sports=["soccer", "basketball"],
+             mapsquery="Sunset Canyon Recreation Center, UCLA, Los Angeles, CA"),
+    Location(id="hitch", name="Hitch Basketball Courts", sports=["basketball"],
+             mapsquery="Hitch Basketball Courts, De Neve Drive, UCLA, Los Angeles, CA"),
+    Location(id="sycamore", name="Sycamore Park", sports=["soccer", "basketball"],
+             mapsquery="Sycamore Park, UCLA, Los Angeles, CA"),
 ]
 
 def timeToPacific(value: datetime) -> datetime:

@@ -133,3 +133,10 @@ def test_bad_crowd_value(client):
 # Reporting needs a login
 def test_report_requires_login(client):
     assert client.post("/locations/wooden/reports", json={"crowd": "full"}).status_code == 401
+
+
+# Every place comes with something to search in Google Maps for directions
+def test_locations_have_directions_search(client):
+    for loc in client.get("/locations").json():
+        assert "UCLA" in loc["mapsquery"]
+    assert place(client, "drake")["mapsquery"].startswith("Drake Stadium")

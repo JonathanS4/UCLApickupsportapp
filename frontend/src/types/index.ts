@@ -76,6 +76,7 @@ export interface Venue {
   y: number
   blurb: string
   lastReport: string | null
+  mapsQuery?: string // what to search in Google Maps for directions
 }
 
 export interface PartyMember {

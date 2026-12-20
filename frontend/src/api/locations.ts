@@ -11,6 +11,7 @@ export interface ApiLocation {
   crowd: "open" | "moderate" | "full" | null // null = no report in the last 2 hours
   reportedby: string | null
   reportedat: string | null
+  mapsquery: string
 }
 
 async function read(response: Response) {

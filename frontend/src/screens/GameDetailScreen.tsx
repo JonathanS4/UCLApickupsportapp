@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { ChevronLeft, Send } from "lucide-react"
+import { ChevronLeft, Navigation, Send } from "lucide-react"
 import { EndorsePanel } from "../components/EndorsePanel"
 import { Avatar, Button } from "../components/ui"
 import { skillLabel } from "../constants/sports"
 import { CURRENT_USER } from "../constants/profile"
+import { venueIdFromLocation } from "../constants/venues"
 import { useApp } from "../state/AppState"
-import { formatWhen } from "../utils/format"
+import { directionsUrl, formatWhen } from "../utils/format"
 import { spotsLeft } from "../utils/match"
 export function GameDetailScreen() {
   const app = useApp()
@@ -29,6 +30,7 @@ export function GameDetailScreen() {
     )
   }
   const mine = game.players.includes(CURRENT_USER)
+  const venue = app.venues.find((item) => item.id === venueIdFromLocation(game.location))
   const isHost = game.source === "api" && game.host === CURRENT_USER
   return (
     <div className="space-y-3 px-4 pb-6">
@@ -43,6 +45,15 @@ export function GameDetailScreen() {
           {game.source === "api" ? " · API" : ""}
         </p>
         <h1 className="mt-1 text-xl font-semibold leading-tight">{game.location}</h1>
+        <a
+          href={directionsUrl(venue?.mapsQuery ?? `${game.location}, UCLA`)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-[#2774AE]"
+        >
+          <Navigation size={14} />
+          Directions
+        </a>
         <p className="mt-1 text-sm text-[#1E1E1E]/60">
           {formatWhen(game.starttime)} · {game.players.length}/{game.maxplayers} players
         </p>
