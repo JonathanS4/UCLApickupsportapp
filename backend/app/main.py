@@ -409,8 +409,11 @@ def tomessage(row: messageRow) -> message:
     return message(id=row.id, author=row.author, text=row.text, sentat=timeToPacific(row.sentat))
 
 @app.get("/games/{gameid}/messages", response_model=list[message])
-def listmessages(gameid: UUID, db: Session=Depends(getdb)):
+def listmessages(gameid: UUID, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
     row=findgame(db, gameid)
+    # Chats can have phone numbers and meeting spots in them, so only the players can read them
+    if user.username not in [p.playername for p in row.players]:
+        raise HTTPException(status_code=403, detail="Join the game to see its chat")
     results=[]
     for m in row.messages:
         results.append(tomessage(m))

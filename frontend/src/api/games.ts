@@ -113,7 +113,10 @@ function toChat(message: ApiMessage): ChatMessage {
   return { id: String(message.id), author: message.author, text: message.text, at: message.sentat }
 }
 export async function fetchMessages(gameId: string) {
-  const response = await fetch(`${API_URL}/games/${gameId}/messages`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+  const response = await fetch(`${API_URL}/games/${gameId}/messages`, {
+    headers: authHeaders(),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  })
   return ((await read(response)) as ApiMessage[]).map(toChat)
 }
 export async function sendMessageApi(gameId: string, text: string) {

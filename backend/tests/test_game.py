@@ -431,7 +431,7 @@ def send(client, gameid, author, text):
 # A brand-new game has no chat messages
 def test_chat_starts_empty(client):
     gameid = make_game(client).json()["id"]
-    assert client.get(f"/games/{gameid}/messages").json() == []
+    assert client.get(f"/games/{gameid}/messages", headers=auth(client, "jonathan")).json() == []
 
 
 # Players can post messages, they come back oldest first, and extra spaces are trimmed
@@ -440,11 +440,31 @@ def test_send_and_read_messages(client):
     join(client, gameid, "alan")
     assert send(client, gameid, "jonathan", "bringing a ball").status_code == 201
     assert send(client, gameid, "alan", "  see you there ").status_code == 201
-    msgs = client.get(f"/games/{gameid}/messages").json()
+    msgs = client.get(f"/games/{gameid}/messages", headers=auth(client, "alan")).json()
     assert [(m["author"], m["text"]) for m in msgs] == [
         ("jonathan", "bringing a ball"),
         ("alan", "see you there"),  # extra spaces trimmed
     ]
+
+
+# Chat is private to the players: you have to be logged in and in the game to read it
+def test_only_players_can_read_the_chat(client):
+    gameid = make_game(client).json()["id"]
+    send(client, gameid, "jonathan", "meet at the north entrance")
+    assert client.get(f"/games/{gameid}/messages").status_code == 401
+    outsider = client.get(f"/games/{gameid}/messages", headers=auth(client, "bob"))
+    assert outsider.status_code == 403
+    assert "north entrance" not in outsider.text
+    join(client, gameid, "bob")
+    assert len(client.get(f"/games/{gameid}/messages", headers=auth(client, "bob")).json()) == 1
+
+
+# Leaving the game takes the chat away again
+def test_leaving_a_game_closes_its_chat(client):
+    gameid = make_game(client).json()["id"]
+    join(client, gameid, "bob")
+    leave(client, gameid, "bob")
+    assert client.get(f"/games/{gameid}/messages", headers=auth(client, "bob")).status_code == 403
 
 
 # Someone who isn't in the game can't post in its chat
@@ -467,7 +487,7 @@ def test_message_too_long_rejected(client):
 
 # Asking for the chat of a game that doesn't exist gives a 404
 def test_chat_for_missing_game_is_404(client):
-    assert client.get(f"/games/{uuid4()}/messages").status_code == 404
+    assert client.get(f"/games/{uuid4()}/messages", headers=auth(client, "jonathan")).status_code == 404
 
 
 # When the host cancels a game, its chat is deleted too
@@ -475,4 +495,4 @@ def test_cancelling_game_deletes_its_chat(client):
     gameid, headers = host_game(client)
     send(client, gameid, "jonathan", "hi")
     assert client.delete(f"/games/{gameid}", headers=headers).status_code == 204
-    assert client.get(f"/games/{gameid}/messages").status_code == 404
+    assert client.get(f"/games/{gameid}/messages", headers=headers).status_code == 404

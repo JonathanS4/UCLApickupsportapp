@@ -129,7 +129,7 @@ To try logged-in endpoints in the interactive docs: run `/auth/verify` or `/auth
 
 | Method | Path | What it does |
 |--------|------|--------------|
-| GET | `/games/{gameid}/messages` | A game's chat, oldest first |
+| GET | `/games/{gameid}/messages` 🔒 | A game's chat, oldest first (players in that game only) |
 | POST | `/games/{gameid}/messages` 🔒 | Post `{"text": "..."}` (players in that game only) |
 
 ### Equipment ("I'll bring the ball")
@@ -169,7 +169,7 @@ Both return the updated game.
 - `format`: `"3v3"` or `"5v5"` for basketball, `"7v7"` or `"11v11"` for soccer. Must match the sport, and `maxplayers` can't be more than the format holds (3v3 = 6). If left out, it's guessed from `maxplayers`.
 - Equipment: basketball games need a `ball` and `pinnies`; soccer games also need `cones`. Each item can be claimed by one player at a time. Leaving a game releases what you claimed; claiming closes when the game ends.
 - You can't join a game once it has started.
-- Chat messages: 1–500 characters, from players in the game only.
+- Chat messages: 1–500 characters. Only players in the game can send or read them; anyone else gets a `403`.
 - Endorsements: only after the game ends, only between players who were in it, never yourself, each label once per teammate per game, and **one Match MVP vote per player per game**.
 - Crowd reports: a place shows its newest report from the **last 2 hours**; with none, `crowd` is `null` ("no recent reports"). Reporting the same place again within 10 minutes updates your report instead of adding a new one.
 - Player cards only count **finished** games. Positions: `PG SG SF PF C` (basketball), `GK DEF MID FWD` (soccer). Class year: 2020–2035.
