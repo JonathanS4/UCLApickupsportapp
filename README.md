@@ -89,6 +89,7 @@ Too many attempts get a `429` with a `Retry-After` header.
 
 - **Logging in:** 10 wrong passwords for one username (from anywhere) locks that username for 15 minutes. Successful logins don't count. The downside is that someone could deliberately lock out a username; it's the price of stopping password guessing.
 - **Per address:** 30 signups/hour, 30 code requests/hour, 100 code guesses per 15 minutes, 100 logins per 5 minutes. These are loose on purpose, since many students share campus Wi-Fi.
+- **Per logged-in user:** at most 5 upcoming hosted games at a time (`409`), 10 new games per hour, 20 chat messages per minute, and 20 crowd reports per hour (`429`).
 - Counts are kept in the server's memory: they reset when it restarts and aren't shared between several server copies. Fine for one small server.
 - **Important when deploying:** behind a host's load balancer every request looks like it comes from the load balancer, so all users would share one limit. Set `TRUSTED_PROXY_HOPS=1` there.
 
