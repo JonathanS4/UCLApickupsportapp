@@ -73,6 +73,11 @@ export function GameDetailScreen() {
             {spotsLeft(game) === 0 ? "Full" : "Join this game"}
           </Button>
         )}
+        {isHost && extra.phase === "upcoming" && (
+          <Button className="mt-2 w-full" tone="ghost" onClick={() => app.setEditingGameId(game.id)}>
+            Edit game
+          </Button>
+        )}
         {isHost && (
           <Button
             className="mt-2 w-full"

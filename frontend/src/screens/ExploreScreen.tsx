@@ -44,14 +44,15 @@ function CampusMap({ venues, selectedId, onSelect }: { venues: Venue[]; selected
         <path d="M8 48 H92" stroke="white" strokeWidth="2.4" />
         <path d="M46 8 V92" stroke="white" strokeWidth="2.2" />
         <path d="M18 20 H70" stroke="white" strokeWidth="1.4" opacity="0.8" />
-        <ellipse cx="26" cy="42" rx="12" ry="7" fill="#2f7d32" opacity="0.28" />
-        <ellipse cx="26" cy="42" rx="8" ry="4" fill="none" stroke="#2774AE" strokeWidth="0.6" />
-        <rect x="52" y="40" width="16" height="14" rx="1.2" fill="#2774AE" opacity="0.9" />
-        <rect x="66" y="64" width="8" height="6" fill="#c4552a" />
-        <rect x="75" y="64" width="8" height="6" fill="#c4552a" />
-        <circle cx="78" cy="28" r="4" fill="#2f7d32" opacity="0.45" />
-        <circle cx="84" cy="34" r="3" fill="#2f7d32" opacity="0.35" />
-        <rect x="34" y="14" width="14" height="10" rx="1" fill="#2774AE" opacity="0.35" />
+        {/* Rough campus layout, north up: the Hill (Hitch, Sycamore) is west, Wooden is central */}
+        <ellipse cx="36" cy="40" rx="10" ry="6" fill="#2f7d32" opacity="0.28" />
+        <ellipse cx="36" cy="40" rx="7" ry="3.5" fill="none" stroke="#2774AE" strokeWidth="0.6" />
+        <rect x="56" y="41" width="14" height="13" rx="1.2" fill="#2774AE" opacity="0.9" />
+        <rect x="9" y="47" width="7" height="5" fill="#c4552a" />
+        <rect x="17" y="47" width="7" height="5" fill="#c4552a" />
+        <circle cx="16" cy="66" r="4" fill="#2f7d32" opacity="0.45" />
+        <circle cx="23" cy="70" r="3" fill="#2f7d32" opacity="0.35" />
+        <rect x="25" y="15" width="14" height="10" rx="1" fill="#2774AE" opacity="0.35" />
       </svg>
       <div className="absolute left-3 top-3 rounded-full bg-white/90 px-2 py-1 text-[10px] font-bold tracking-[0.14em] text-[#2774AE]">
         WESTWOOD

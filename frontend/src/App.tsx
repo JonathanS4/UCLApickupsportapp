@@ -18,6 +18,7 @@ export default function App() {
       overlay={
         <>
           {app.hostOpen && <HostSheet />}
+          {app.editingGameId && <HostSheet key={app.editingGameId} editId={app.editingGameId} />}
         </>
       }
     >

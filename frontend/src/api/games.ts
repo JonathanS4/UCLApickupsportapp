@@ -56,6 +56,16 @@ export async function createGame(body: CreateGameBody) {
   })
   return forDisplay((await read(response)) as ApiGame)
 }
+// Host-only: change a game's place, time, length, format or skill level
+export async function editGameApi(id: string, changes: Partial<CreateGameBody>) {
+  const response = await fetch(`${API_URL}/games/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(changes),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  })
+  return forDisplay((await read(response)) as ApiGame)
+}
 export async function cancelGameApi(id: string) {
   const response = await fetch(`${API_URL}/games/${id}`, {
     method: "DELETE",

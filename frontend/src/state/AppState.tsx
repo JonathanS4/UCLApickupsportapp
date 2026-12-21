@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { fetchLocations, reportCrowdApi, type ApiLocation } from "../api/locations"
 import { fetchEndorsements, fetchProfile, sendEndorsementApi, updateMyProfile } from "../api/players"
-import { ApiError, cancelGameApi, claimEquipmentApi, createGame, fetchGames, fetchMessages, joinGameApi, leaveGameApi, releaseEquipmentApi, sendMessageApi } from "../api/games"
+import { ApiError, cancelGameApi, claimEquipmentApi, createGame, editGameApi, fetchGames, fetchMessages, joinGameApi, leaveGameApi, releaseEquipmentApi, sendMessageApi } from "../api/games"
 import { CURRENT_USER } from "../constants/profile"
 import { formatById, gameCapacity, teamSize } from "../constants/sports"
 import { CROWD, VENUES } from "../constants/venues"
@@ -63,6 +63,8 @@ interface AppController {
   setSelectedVenueId: (id: string) => void
   hostOpen: boolean
   setHostOpen: (open: boolean) => void
+  editingGameId: string | null // which game the host form is editing (null = making a new one)
+  setEditingGameId: (id: string | null) => void
   inviteOpen: boolean
   setInviteOpen: (open: boolean) => void
   openGameId: string | null
@@ -88,6 +90,7 @@ interface AppController {
   leaveGame: (id: string) => Promise<void>
   cancelGame: (id: string) => Promise<void>
   hostGame: (input: HostInput) => Promise<void>
+  editGame: (id: string, input: HostInput) => Promise<void>
   toggleEquipment: (gameId: string, itemId: string) => void
   sendMessage: (gameId: string, text: string) => Promise<boolean>
   endorse: (game: Game, player: string, label: EndorsementLabel) => Promise<void>
@@ -122,6 +125,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [mapMode, setMapMode] = useState<"map" | "list">("map")
   const [selectedVenueId, setSelectedVenueId] = useState("wooden")
   const [hostOpen, setHostOpen] = useState(false)
+  const [editingGameId, setEditingGameId] = useState<string | null>(null)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [openGameId, setOpenGameId] = useState<string | null>(null)
   const [joiningId, setJoiningId] = useState<string | null>(null)
@@ -548,6 +552,47 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [rememberGame, toast],
   )
 
+  // Host changes their game: same form as hosting, saved with PATCH
+  const editGame = useCallback(
+    async (id: string, input: HostInput) => {
+      const venue = live.current.venues.find((item) => item.id === input.venueId)
+      if (!venue) return
+      setHosting(true)
+      try {
+        const updated = await editGameApi(id, {
+          location: venue.id,
+          starttime: input.starttime,
+          maxplayers: gameCapacity(input.format),
+          skilllevel: input.skilllevel,
+          duration: input.duration,
+          format: input.format,
+        })
+        setGames((prev) => prev.map((game) => (game.id === id ? { ...updated, source: "api" } : game)))
+        setExtras((prev) =>
+          prev[id]
+            ? {
+                ...prev,
+                [id]: {
+                  ...prev[id],
+                  format: updated.format ?? input.format,
+                  venueId: venue.id,
+                  phase: phaseFromStatus(updated.status),
+                  equipment: equipmentFrom(updated),
+                },
+              }
+            : prev,
+        )
+        toast("Game updated.")
+        setEditingGameId(null)
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Could not save changes")
+      } finally {
+        setHosting(false)
+      }
+    },
+    [toast],
+  )
+
   const toggleEquipment = useCallback(
     (gameId: string, itemId: string) => {
       const extra = live.current.extras[gameId]
@@ -722,6 +767,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSelectedVenueId,
       hostOpen,
       setHostOpen,
+      editingGameId,
+      setEditingGameId,
       inviteOpen,
       setInviteOpen,
       openGameId,
@@ -747,6 +794,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       leaveGame,
       cancelGame,
       hostGame,
+      editGame,
       toggleEquipment,
       sendMessage,
       endorse,
@@ -798,6 +846,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       leaveGame,
       cancelGame,
       hostGame,
+      editGame,
       toggleEquipment,
       sendMessage,
       endorse,

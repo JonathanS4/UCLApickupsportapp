@@ -1,18 +1,39 @@
 import { useMemo, useState } from "react"
 import { FORMATS, SKILLS } from "../constants/sports"
+import { venueIdFromLocation } from "../constants/venues"
 import { useApp } from "../state/AppState"
 import type { FormatId, SkillLevel, Sport } from "../types"
 import { formatWhen } from "../utils/format"
 import { Button, Chip, Sheet } from "./ui"
-export function HostSheet() {
-  const { venues, sportFilter, skillFilter, hostGame, hosting, setHostOpen } = useApp()
-  const [sports, setSports] = useState<Sport>(sportFilter === "soccer" ? "soccer" : "basketball")
-  const [format, setFormat] = useState<FormatId>(sports === "soccer" ? "7v7" : "5v5")
-  const [skill, setSkill] = useState<SkillLevel>(skillFilter === "all" ? "intermediate" : skillFilter)
-  const [venueId, setVenueId] = useState(venues.find((venue) => venue.sports.includes(sports))?.id ?? "wooden")
-  const [when, setWhen] = useState(0)
-  const [custom, setCustom] = useState("")
-  const [duration, setDuration] = useState(90)
+// "2026-12-22T18:30" in your own time zone, the format a datetime-local box expects
+function toLocalInput(iso: string) {
+  const d = new Date(iso)
+  const pad = (n: number) => n.toString().padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+// Hosting a new game, or (with editId) changing one you host
+export function HostSheet({ editId }: { editId?: string }) {
+  const { venues, sportFilter, skillFilter, hostGame, editGame, hosting, setHostOpen, setEditingGameId, games, extras } =
+    useApp()
+  const editing = editId ? games.find((game) => game.id === editId) : undefined
+  const editingExtra = editId ? extras[editId] : undefined
+  const [sports, setSports] = useState<Sport>(editing?.sports ?? (sportFilter === "soccer" ? "soccer" : "basketball"))
+  const [format, setFormat] = useState<FormatId>(editingExtra?.format ?? (sports === "soccer" ? "7v7" : "5v5"))
+  const [skill, setSkill] = useState<SkillLevel>(
+    editing?.skilllevel ?? (skillFilter === "all" ? "intermediate" : skillFilter),
+  )
+  const [venueId, setVenueId] = useState(
+    editing
+      ? editingExtra?.venueId ?? venueIdFromLocation(editing.location)
+      : venues.find((venue) => venue.sports.includes(sports))?.id ?? "wooden",
+  )
+  // Editing starts on "Pick a time", filled in with the game's current start
+  const [when, setWhen] = useState(editing ? -1 : 0)
+  const [custom, setCustom] = useState(editing ? toLocalInput(editing.starttime) : "")
+  const [duration, setDuration] = useState(editing?.duration ?? 90)
+  const durations = [...new Set([60, 90, 120, 180, duration])].sort((a, b) => a - b)
+  const close = () => (editId ? setEditingGameId(null) : setHostOpen(false))
   const presets = useMemo(() => {
     const soon = new Date(Date.now() + 45 * 60 * 1000)
     // Backend only accepts times on a 15-minute mark (:00, :15, :30, :45) with no seconds
@@ -41,15 +62,21 @@ export function HostSheet() {
   }
   const choices = venues.filter((venue) => venue.sports.includes(sports))
   return (
-    <Sheet title="Host a game" onClose={() => setHostOpen(false)}>
-      <p className="mb-3 text-xs text-[#1E1E1E]/60">Posts to the UCLA Pickup Sports API. Basketball caps at 10, soccer at 22.</p>
-      <div className="flex gap-2">
-        {(["basketball", "soccer"] as const).map((sport) => (
-          <Chip key={sport} active={sports === sport} onClick={() => chooseSport(sport)}>
-            <span className="capitalize">{sport}</span>
-          </Chip>
-        ))}
-      </div>
+    <Sheet title={editId ? "Edit game" : "Host a game"} onClose={close}>
+      <p className="mb-3 text-xs text-[#1E1E1E]/60">
+        {editId
+          ? "Everyone who joined stays in the game. The sport can't be changed; cancel and re-post for that."
+          : "Posts to the UCLA Pickup Sports API. Basketball caps at 10, soccer at 22."}
+      </p>
+      {!editId && (
+        <div className="flex gap-2">
+          {(["basketball", "soccer"] as const).map((sport) => (
+            <Chip key={sport} active={sports === sport} onClick={() => chooseSport(sport)}>
+              <span className="capitalize">{sport}</span>
+            </Chip>
+          ))}
+        </div>
+      )}
       <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
         {FORMATS.filter((item) => item.sports === sports).map((item) => (
           <Chip key={item.id} active={format === item.id} onClick={() => setFormat(item.id)}>
@@ -103,7 +130,7 @@ export function HostSheet() {
         </>
       )}
       <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
-        {[60, 90, 120, 180].map((minutes) => (
+        {durations.map((minutes) => (
           <Chip key={minutes} active={duration === minutes} onClick={() => setDuration(minutes)}>
             {minutes / 60} hr
           </Chip>
@@ -113,18 +140,19 @@ export function HostSheet() {
         className="mt-4 w-full"
         tone="gold"
         disabled={hosting || timeError !== null}
-        onClick={() =>
-          void hostGame({
+        onClick={() => {
+          const input = {
             sports,
             format,
             skilllevel: skill,
             venueId,
             starttime: when === -1 && customDate ? customDate.toISOString() : presets[when].iso,
             duration,
-          })
-        }
+          }
+          void (editId ? editGame(editId, input) : hostGame(input))
+        }}
       >
-        {hosting ? "Posting…" : "Post game"}
+        {hosting ? (editId ? "Saving…" : "Posting…") : editId ? "Save changes" : "Post game"}
       </Button>
     </Sheet>
   )
