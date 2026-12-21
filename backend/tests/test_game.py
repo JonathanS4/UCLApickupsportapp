@@ -503,3 +503,50 @@ def test_cancelling_game_deletes_its_chat(client):
     send(client, gameid, "jonathan", "hi")
     assert client.delete(f"/games/{gameid}", headers=headers).status_code == 204
     assert client.get(f"/games/{gameid}/messages", headers=headers).status_code == 404
+
+# ---------- editing a game (the "Edit game" button) ----------
+
+# The host can move a game to another place and time and change the skill level, all at once
+def test_host_can_move_game(client):
+    gameid = make_game(client).json()["id"]
+    later = (datetime.now(pacific) + timedelta(days=2)).replace(hour=17, minute=30, second=0, microsecond=0)
+    r = client.patch(f"/games/{gameid}", headers=auth(client, "jonathan"),
+                     json={"location": "sunset", "starttime": later.isoformat(), "skilllevel": "beginner"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["location"] == "sunset"
+    assert datetime.fromisoformat(data["starttime"]) == later
+    assert data["skilllevel"] == "beginner"
+
+
+# Editing keeps everyone who already joined, plus what they said they'd bring
+def test_edit_keeps_players_and_equipment(client):
+    gameid = make_game(client).json()["id"]
+    join(client, gameid, "alan")
+    client.post(f"/games/{gameid}/equipment/ball", headers=auth(client, "alan"))
+    r = client.patch(f"/games/{gameid}", headers=auth(client, "jonathan"), json={"duration": 120})
+    assert r.json()["players"] == ["jonathan", "alan"]
+    assert {i["id"]: i["claimedby"] for i in r.json()["equipment"]}["ball"] == "alan"
+
+
+# Edits follow the same time rules: no start times in the past
+def test_cant_move_game_into_the_past(client):
+    gameid = make_game(client).json()["id"]
+    yesterday = (datetime.now(pacific) - timedelta(days=1)).replace(hour=18, minute=0, second=0, microsecond=0)
+    r = client.patch(f"/games/{gameid}", headers=auth(client, "jonathan"), json={"starttime": yesterday.isoformat()})
+    assert r.status_code == 422
+
+
+# Once a game has started it can't be edited anymore
+def test_cant_edit_game_that_started(client, session_maker):
+    gameid = put_game_in_db(session_maker, started_minutes_ago=30)
+    r = client.patch(f"/games/{gameid}", headers=auth(client, "jonathan"), json={"skilllevel": "advanced"})
+    assert r.status_code == 422
+
+
+# The sport can't be changed by editing (there's no "sports" field to edit)
+def test_edit_ignores_sport(client):
+    gameid = make_game(client).json()["id"]
+    r = client.patch(f"/games/{gameid}", headers=auth(client, "jonathan"), json={"sports": "soccer"})
+    assert r.status_code == 200
+    assert r.json()["sports"] == "basketball"
