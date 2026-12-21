@@ -119,7 +119,9 @@ export function GameDetailScreen() {
       <section className="rounded-3xl bg-white p-4">
         <h2 className="text-sm font-semibold">Team chat</h2>
         <div ref={chatRef} className="mt-3 max-h-48 space-y-2 overflow-y-auto">
-          {extra.messages.map((message) => {
+          {!mine ? (
+            <p className="text-sm text-[#1E1E1E]/55">Join the game to see the team chat.</p>
+          ) : extra.messages.map((message) => {
             const mineMessage = message.author === CURRENT_USER
             return (
               <div key={message.id} className={`flex ${mineMessage ? "justify-end" : "justify-start"}`}>

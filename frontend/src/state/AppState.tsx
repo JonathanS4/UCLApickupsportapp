@@ -589,11 +589,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setExtras((prev) => (prev[gameId] ? { ...prev, [gameId]: { ...prev[gameId], messages } } : prev))
   }, [])
 
-  // While a backend game is open, load its chat and check for new messages every 5 seconds
+  // While a backend game is open (and you're one of its players, since chat is private),
+  // load its chat and check for new messages every 5 seconds
+  const openGame = games.find((item) => item.id === openGameId)
+  const canSeeChat = openGame?.source === "api" && openGame.players.includes(CURRENT_USER)
   useEffect(() => {
-    const game = openGameId ? live.current.games.find((item) => item.id === openGameId) : undefined
-    if (!game || game.source !== "api") return
-    const id = game.id
+    if (!openGameId || !canSeeChat) return
+    const id = openGameId
     const load = () => {
       if (document.visibilityState !== "visible") return
       fetchMessages(id)
@@ -603,7 +605,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     load()
     const timer = window.setInterval(load, 5_000)
     return () => window.clearInterval(timer)
-  }, [openGameId, setMessages])
+  }, [openGameId, canSeeChat, setMessages])
 
   const sendMessage = useCallback(async (gameId: string, text: string) => {
     const value = text.trim()

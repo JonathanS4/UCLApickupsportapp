@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.db import Base, engine, getdb
 from app.models import gameRow, playerRow, messageRow, userRow, equipmentRow, endorsementRow, crowdreportRow
 from app.auth import router as authrouter, currentuser
+from app.ratelimit import limiter
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator, model_validator, computed_field, ValidationError
 from datetime import datetime, timezone, timedelta
@@ -260,9 +261,19 @@ def listgames(sports: str | None=None, location: str | None=None, status: str | 
         results=filtered
     return results
 
+# Limits per logged-in user, so one account can't flood the lobby or chats
+MAXUPCOMINGHOSTED=5       # games you're hosting that haven't ended yet
+HOSTSPERHOUR=10           # new games per hour (counts games you cancel too)
+MESSAGESPERMINUTE=20
+REPORTSPERHOUR=20
+
 @app.post("/games",response_model=game,status_code=201)
 def makegame(gamein: creategame, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
     host=user.username
+    hosting=[g for g in db.scalars(select(gameRow).where(gameRow.host==host)) if togame(g).status!="ended"]
+    if len(hosting)>=MAXUPCOMINGHOSTED:
+        raise HTTPException(status_code=409, detail=f"You're already hosting {MAXUPCOMINGHOSTED} upcoming games. Cancel one before hosting another")
+    limiter.hit(f"host:{user.id}", HOSTSPERHOUR, 3600)
     row=gameRow(sports=gamein.sports, location=gamein.location,
         starttime=gamein.starttime.astimezone(timezone.utc), 
         maxplayers=gamein.maxplayers, skilllevel=gamein.skilllevel,
@@ -398,8 +409,11 @@ def tomessage(row: messageRow) -> message:
     return message(id=row.id, author=row.author, text=row.text, sentat=timeToPacific(row.sentat))
 
 @app.get("/games/{gameid}/messages", response_model=list[message])
-def listmessages(gameid: UUID, db: Session=Depends(getdb)):
+def listmessages(gameid: UUID, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
     row=findgame(db, gameid)
+    # Chats can have phone numbers and meeting spots in them, so only the players can read them
+    if user.username not in [p.playername for p in row.players]:
+        raise HTTPException(status_code=403, detail="Join the game to see its chat")
     results=[]
     for m in row.messages:
         results.append(tomessage(m))
@@ -409,6 +423,7 @@ def listmessages(gameid: UUID, db: Session=Depends(getdb)):
 def postmessage(gameid: UUID, body: sendmessage, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
     row=findgame(db, gameid)
     author=user.username
+    limiter.hit(f"chat:{user.id}", MESSAGESPERMINUTE, 60)
     text=body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Message cannot be blank")
@@ -418,6 +433,13 @@ def postmessage(gameid: UUID, body: sendmessage, user: userRow=Depends(currentus
     row.messages.append(newmessage)
     db.commit()
     return tomessage(newmessage)
+
+# Usernames ignore capitals ("Alan" and "alan" are one account), so look-ups by name should too.
+# Returns the name as the account spelled it, or the name as typed if there's no such account.
+def canonicalname(db: Session, playername: str) -> str:
+    name=playername.strip()
+    account=db.scalar(select(userRow).where(userRow.usernamekey==name.lower()))
+    return account.username if account else name
 
 # ---------- endorsements: post-game shout-outs ----------
 
@@ -475,7 +497,7 @@ def endorse(gameid: UUID, body: sendendorsement, user: userRow=Depends(currentus
 
 @app.get("/players/{playername}/endorsements", response_model=endorsementlists)
 def playerendorsements(playername: str, db: Session=Depends(getdb)):
-    name=playername.strip()
+    name=canonicalname(db, playername)
     received=db.scalars(select(endorsementRow).where(endorsementRow.receiver==name).order_by(endorsementRow.id.desc()))
     sent=db.scalars(select(endorsementRow).where(endorsementRow.giver==name).order_by(endorsementRow.id.desc()))
     return endorsementlists(received=[toendorsement(e) for e in received], sent=[toendorsement(e) for e in sent])
@@ -594,6 +616,7 @@ def listoflocations(db: Session=Depends(getdb)):
 @app.post("/locations/{locationid}/reports", response_model=locationstatus, status_code=201)
 def reportcrowd(locationid: str, body: sendreport, user: userRow=Depends(currentuser), db: Session=Depends(getdb)):
     loc=findlocation(locationid)
+    limiter.hit(f"report:{user.id}", REPORTSPERHOUR, 3600)
     now=datetime.now(timezone.utc)
     mine=db.scalar(select(crowdreportRow)
                    .where(crowdreportRow.location==loc.id, crowdreportRow.reporter==user.username,
@@ -617,7 +640,7 @@ def sportsallowed():
 def findplayer(playername: str, include_past: bool=False, db: Session=Depends(getdb)):
     query=(select(gameRow)
            .join(playerRow)
-           .where(playerRow.playername==playername.strip())
+           .where(playerRow.playername==canonicalname(db, playername))
            .order_by(gameRow.starttime))
     results=[]
     for row in db.scalars(query):
