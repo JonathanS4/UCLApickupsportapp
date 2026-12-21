@@ -434,6 +434,13 @@ def postmessage(gameid: UUID, body: sendmessage, user: userRow=Depends(currentus
     db.commit()
     return tomessage(newmessage)
 
+# Usernames ignore capitals ("Alan" and "alan" are one account), so look-ups by name should too.
+# Returns the name as the account spelled it, or the name as typed if there's no such account.
+def canonicalname(db: Session, playername: str) -> str:
+    name=playername.strip()
+    account=db.scalar(select(userRow).where(userRow.usernamekey==name.lower()))
+    return account.username if account else name
+
 # ---------- endorsements: post-game shout-outs ----------
 
 ENDORSEMENTLABELS=["Great Sportsmanship", "Match MVP"]
@@ -490,7 +497,7 @@ def endorse(gameid: UUID, body: sendendorsement, user: userRow=Depends(currentus
 
 @app.get("/players/{playername}/endorsements", response_model=endorsementlists)
 def playerendorsements(playername: str, db: Session=Depends(getdb)):
-    name=playername.strip()
+    name=canonicalname(db, playername)
     received=db.scalars(select(endorsementRow).where(endorsementRow.receiver==name).order_by(endorsementRow.id.desc()))
     sent=db.scalars(select(endorsementRow).where(endorsementRow.giver==name).order_by(endorsementRow.id.desc()))
     return endorsementlists(received=[toendorsement(e) for e in received], sent=[toendorsement(e) for e in sent])
@@ -633,7 +640,7 @@ def sportsallowed():
 def findplayer(playername: str, include_past: bool=False, db: Session=Depends(getdb)):
     query=(select(gameRow)
            .join(playerRow)
-           .where(playerRow.playername==playername.strip())
+           .where(playerRow.playername==canonicalname(db, playername))
            .order_by(gameRow.starttime))
     results=[]
     for row in db.scalars(query):

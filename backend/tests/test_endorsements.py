@@ -217,3 +217,15 @@ def test_bad_card_values(client):
 # Editing your card needs a login
 def test_edit_card_requires_login(client):
     assert client.patch("/players/me/profile", json={"position": "PG"}).status_code == 401
+
+
+# Usernames ignore capitals, so looking someone up by name should too
+def test_endorsement_lookup_ignores_capitals(client, session_maker):
+    auth(client, "Alan")  # everyone who plays has an account
+    gameid = put_game(session_maker, ["Jonathan", "Alan"])
+    assert endorse(client, gameid, "Jonathan", "Alan").status_code == 201
+    for name in ["Alan", "alan", "ALAN"]:
+        data = client.get(f"/players/{name}/endorsements").json()
+        assert [e["giver"] for e in data["received"]] == ["Jonathan"], name
+    for name in ["Jonathan", "jonathan"]:
+        assert len(client.get(f"/players/{name}/endorsements").json()["sent"]) == 1, name

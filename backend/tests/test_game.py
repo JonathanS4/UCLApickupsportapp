@@ -412,6 +412,13 @@ def test_filter_by_skill_level(client):
     assert levels == ["all", "beginner"]
 
 
+# Usernames ignore capitals, so looking someone up by name should too
+def test_my_games_lookup_ignores_capitals(client):
+    gameid = make_game(client, host="Alan").json()["id"]
+    for name in ["Alan", "alan", "ALAN", " alan "]:
+        assert [g["id"] for g in client.get(f"/players/{name}/games").json()] == [gameid], name
+
+
 # A player's game list hides ended games unless include_past=true
 def test_my_games_hides_ended_games(client, session_maker):
     put_game_in_db(session_maker, started_minutes_ago=120)  # ended
